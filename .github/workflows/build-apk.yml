@@ -1,0 +1,99 @@
+name: Build Aman APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Restore debug signing key
+        id: keystore-cache
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: aman-debug-keystore-v1
+
+      - name: Create debug signing key
+        if: steps.keystore-cache.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Decode bundled ONNX model
+        run: |
+          cd app/src/main/assets/models
+          cat onnxpart_0.b64 onnxpart_1.b64 onnxpart_2.b64 onnxpart_3.b64 | tr -d '\n' | base64 -d > antispoof.onnx
+          rm -f onnxpart_*.b64 antispoof.onnx.b64
+          ls -l antispoof.onnx
+          test "$(wc -c < antispoof.onnx)" -eq 628356
+
+      - name: Create .env when the API key comes from repository secrets
+        env:
+          KEY: ${{ secrets.MODULATE_API_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            printf 'MODULATE_API_KEY=%s\nMODULATE_PROXY_URL=\nMODULATE_PROXY_TOKEN=\n' "$KEY" > .env
+          fi
+          test -s .env || echo "::warning::No .env and no MODULATE_API_KEY secret: Modulate live analysis will be disabled"
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aman-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      # Build numbers continue from the previous repository, which stopped at build 56.
+      - name: Compute build number
+        id: buildno
+        run: echo "number=$((56 + ${{ github.run_number }}))" >> "$GITHUB_OUTPUT"
+
+      - name: Publish debug release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: aman-debug-build-${{ steps.buildno.outputs.number }}
+          name: Aman debug build ${{ steps.buildno.outputs.number }}
+          body: |
+            Debug-signed test build from commit ${{ github.sha }}.
+
+            - The bundled AASIST-L anti-spoof model is decoded from the base64 parts and packaged into the APK.
+            - Live synthetic-voice analysis runs over the Modulate WebSocket when a key is configured.
+            - Far-end call audio: root recorder first, then Shizuku, then speakerphone plus microphone.
+
+            Install with `adb install -r app-debug.apk`, or open the APK on the phone.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          prerelease: true
