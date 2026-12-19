@@ -28,6 +28,12 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           gradle --version
           gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tail -40
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
       - name: Run on emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -35,6 +41,8 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm grant com.aistudio.amanvoice.qrmxkp android.permission.POST_NOTIFICATIONS || true
