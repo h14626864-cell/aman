@@ -69,3 +69,13 @@ jobs:
           path: |
             *.png
             logcat.txt
+      - name: Publish screenshots to a branch
+        if: always()
+        run: |
+          git config user.email ci@aman.local
+          git config user.name "Aman CI"
+          git checkout -B ci-shots
+          ls -l *.png logcat.txt || true
+          git add -f *.png logcat.txt || true
+          git commit -m "CI screenshots run $GITHUB_RUN_ID" || echo "nothing to commit"
+          git push -f origin ci-shots
