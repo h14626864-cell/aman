@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.PhonelinkRing
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SimCard
@@ -113,6 +114,7 @@ fun KeypadScreen(
     onOpenDemoMode: () -> Unit,
     onOpenMicTest: () -> Unit,
     onDismissFirstRunBanner: () -> Unit,
+    onOpenAdbPairing: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val lang = LocalAppLanguage.current
@@ -259,6 +261,18 @@ fun KeypadScreen(
                                 .background(glass.suspicious)
                         )
                     }
+                }
+
+                IconButton(
+                    onClick = onOpenAdbPairing,
+                    modifier = Modifier.testTag("open_adb_pairing_icon")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PhonelinkRing,
+                        contentDescription = tr(lang, "إقران الجهاز مع أمان", "Pair the phone with Aman"),
+                        tint = glass.subtleText,
+                        modifier = Modifier.size(21.dp)
+                    )
                 }
 
                 IconButton(

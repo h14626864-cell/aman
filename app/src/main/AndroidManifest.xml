@@ -106,6 +106,14 @@
             </intent-filter>
         </service>
 
+
+        <receiver
+            android:name=".adb.AdbPairingReplyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.example.adb.action.PAIRING_REPLY" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

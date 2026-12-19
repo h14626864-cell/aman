@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -32,12 +37,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.adb.AdbLinkState
+import com.example.adb.AdbPairingNotifier
 import com.example.adb.AdbPortDiscovery
 import com.example.adb.AdbStatus
 import com.example.model.AppLanguage
@@ -87,7 +94,25 @@ fun AdbPairingScreen(
     }
     var discovering by remember { mutableStateOf(false) }
     var localHint by remember { mutableStateOf("") }
-
+    val notifPermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+    fun startNotificationPairing() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        AdbPairingNotifier.start(
+            context = context,
+            host = host,
+            pairingPort = pairingPort.toIntOrNull() ?: 0,
+            connectPort = connectPort.toIntOrNull() ?: 0
+        )
+        localHint = "الإشعار ظهر — اكتب الـ6 أرقام جواه وهو هيكمّل الإقران لوحده"
+    }
+    
     val paired = status.state == AdbLinkState.PAIRED
     val accent = when (status.state) {
         AdbLinkState.PAIRED -> glass.safe
@@ -247,6 +272,21 @@ fun AdbPairingScreen(
                     Text(
                         text = if (busy) tr(lang, "بيقرن…", "Pairing…") else tr(lang, "إقران", "Pair"),
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+                TextButton(
+                    onClick = { startNotificationPairing() },
+                    enabled = !busy,
+                    modifier = Modifier.testTag("adb_notification_pair_button")
+                ) {
+                    Text(
+                        text = tr(
+                            lang,
+                            "أو اكتب الكود من الإشعار (من غير ما تخرج من البوب-أب)",
+                            "Or type the code in the notification (without leaving the dialog)"
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.labelMedium
                     )
                 }
                 if (paired) {

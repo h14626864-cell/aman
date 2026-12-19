@@ -38,6 +38,9 @@ object AdbBridge {
     private const val KEY_PAIRED = "paired"
     private const val KEY_CONNECT_PORT = "connect_port"
     private const val KEY_HOST = "host"
+    private const val KEY_PENDING_HOST = "pending_host"
+    private const val KEY_PENDING_PAIR_PORT = "pending_pair_port"
+    private const val KEY_PENDING_CONNECT_PORT = "pending_connect_port"
 
     private val _status = MutableStateFlow(AdbStatus())
     val status: StateFlow<AdbStatus> = _status
@@ -165,6 +168,27 @@ object AdbBridge {
         }
         _status.value = status
         status
+    }
+
+    /** Stores what the notification needs so the typed code can pair without the UI. */
+    fun rememberPending(context: Context, host: String, pairingPort: Int, connectPort: Int) {
+        prefs(context).edit()
+            .putString(KEY_PENDING_HOST, host)
+            .putInt(KEY_PENDING_PAIR_PORT, pairingPort)
+            .putInt(KEY_PENDING_CONNECT_PORT, connectPort)
+            .apply()
+    }
+
+    /** Pairs using the host and ports stored by [rememberPending] plus the typed code. */
+    suspend fun pairPending(context: Context, code: String): AdbStatus {
+        val p = prefs(context)
+        return pair(
+            context = context,
+            host = p.getString(KEY_PENDING_HOST, HOST) ?: HOST,
+            pairingPort = p.getInt(KEY_PENDING_PAIR_PORT, 0),
+            connectPort = p.getInt(KEY_PENDING_CONNECT_PORT, 0),
+            code = code
+        )
     }
 
     /** Runs one shell command on the paired device. Returns stdout or the failure reason. */

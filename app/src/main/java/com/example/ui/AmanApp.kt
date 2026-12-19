@@ -422,7 +422,8 @@ fun AmanApp(
                                     onOpenActiveCall = { overlayScreen = OverlayScreen.ACTIVE_CALL },
                                     onOpenDemoMode = { overlayScreen = OverlayScreen.DEMO_MODE },
                                     onOpenMicTest = { overlayScreen = OverlayScreen.MIC_TEST },
-                                    onDismissFirstRunBanner = { viewModel.dismissFirstRunBanner() }
+                                    onDismissFirstRunBanner = { viewModel.dismissFirstRunBanner() },
+                                    onOpenAdbPairing = { overlayScreen = OverlayScreen.ADB_PAIRING }
                                 )
 
                                 MainTab.CONTACTS -> ContactsScreen(
