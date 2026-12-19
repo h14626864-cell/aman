@@ -54,17 +54,24 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
+            adb shell wm size 1080x2400
+            adb shell wm density 420
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm grant com.aistudio.amanvoice.qrmxkp android.permission.POST_NOTIFICATIONS || true
             adb shell am start -n com.aistudio.amanvoice.qrmxkp/com.example.MainActivity
-            sleep 8
+            sleep 10
             adb exec-out screencap -p > 01-launch.png
+            adb shell dumpsys activity activities | grep -i -m3 "mResumedActivity" || true
+            adb shell input tap 628 2175
+            sleep 5
+            adb exec-out screencap -p > 02-contacts-tab.png
+            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+            adb shell cat /sdcard/ui.xml > ui.xml 2>/dev/null || true
             adb shell settings put global development_settings_enabled 1
             adb shell settings put global adb_wifi_enabled 1
             sleep 5
-            adb shell dumpsys activity activities | grep -i -m3 "mResumedActivity" || true
-            adb exec-out screencap -p > 02-after-wireless.png
-            adb logcat -d | grep -i -E "aman|pairing|nsd|adb" | tail -60 > logcat.txt || true
+            adb exec-out screencap -p > 03-after-wireless.png
+            adb logcat -d | grep -i -E "aman|pairing|nsd|adb|permission" | tail -80 > logcat.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -72,13 +79,14 @@ jobs:
           path: |
             *.png
             logcat.txt
+            ui.xml
       - name: Publish screenshots to a branch
         if: always()
         run: |
           git config user.email ci@aman.local
           git config user.name "Aman CI"
           git checkout -B ci-shots
-          ls -l *.png logcat.txt || true
-          git add -f *.png logcat.txt || true
+          ls -l *.png logcat.txt ui.xml || true
+          git add -f *.png logcat.txt ui.xml || true
           git commit -m "CI screenshots run $GITHUB_RUN_ID" || echo "nothing to commit"
           git push -f origin ci-shots

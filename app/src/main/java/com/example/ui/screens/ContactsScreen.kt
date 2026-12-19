@@ -40,11 +40,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -87,6 +89,15 @@ fun ContactsScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) onRefreshContacts()
+    }
+
+    // Ask for contacts access when the user opens this tab, not at app launch.
+    var askedContactsPermission by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(hasContactsPermission) {
+        if (!hasContactsPermission && !askedContactsPermission) {
+            askedContactsPermission = true
+            contactsPermLauncher.launch(Manifest.permission.READ_CONTACTS)
+        }
     }
 
     val filtered = remember(contacts, searchQuery, selectedFilter) {

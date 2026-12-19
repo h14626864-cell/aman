@@ -172,23 +172,16 @@ fun AmanApp(
         }
     }
 
-    val startupContactsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) {
-        viewModel.refreshContacts()
-        askOverlayOnce()
-    }
-
+    // No permission prompts on launch: the contacts request lives inside the contacts tab,
+    // and the overlay request happens only when a call actually needs it.
     LaunchedEffect(Unit) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-            startupContactsLauncher.launch(Manifest.permission.READ_CONTACTS)
-        } else {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             viewModel.refreshContacts()
-            askOverlayOnce()
         }
     }
 
     fun initiateCallWithPermissions(rawNumber: String) {
+        askOverlayOnce()
         val hasPerms = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.CALL_PHONE
