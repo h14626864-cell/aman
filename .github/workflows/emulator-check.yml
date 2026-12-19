@@ -16,11 +16,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - name: Show SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME" || true
       - name: Build debug APK
         run: |
-          chmod +x gradlew || true
-          gradle :app:assembleDebug --no-daemon
+          chmod +x gradlew 2>/dev/null || true
+          if [ -x ./gradlew ]; then
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          else
+            gradle :app:assembleDebug --no-daemon --stacktrace
+          fi
       - name: Run on emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
@@ -32,15 +39,18 @@ jobs:
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell pm grant com.aistudio.amanvoice.qrmxkp android.permission.POST_NOTIFICATIONS || true
             adb shell am start -n com.aistudio.amanvoice.qrmxkp/com.example.MainActivity
-            sleep 5
-            adb exec-out screencap -p > launch.png
+            sleep 8
+            adb exec-out screencap -p > 01-launch.png
             adb shell settings put global development_settings_enabled 1
             adb shell settings put global adb_wifi_enabled 1
-            sleep 3
-            adb shell dumpsys connectivity | grep -i adb || true
-            adb exec-out screencap -p > wireless.png
+            sleep 5
+            adb shell dumpsys activity activities | grep -i -m3 "mResumedActivity" || true
+            adb exec-out screencap -p > 02-after-wireless.png
+            adb logcat -d | grep -i -E "aman|pairing|nsd|adb" | tail -60 > logcat.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: emulator-screenshots
-          path: '*.png'
+          path: |
+            *.png
+            logcat.txt
