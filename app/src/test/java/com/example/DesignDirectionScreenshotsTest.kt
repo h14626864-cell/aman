@@ -237,7 +237,7 @@ class DesignDirectionScreenshotsTest {
                         status = AdbStatus(AdbLinkState.NOT_PAIRED, connectPort = 41593, pairingPort = 37625),
                         busy = false,
                         message = "",
-                        onPair = { _, _, _ -> },
+                        onPair = { _, _, _, _ -> },
                         onGrant = {},
                         onBack = {}
                     )

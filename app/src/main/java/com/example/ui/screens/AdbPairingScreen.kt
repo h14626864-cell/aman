@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -25,16 +27,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.adb.AdbLinkState
+import com.example.adb.AdbPortDiscovery
 import com.example.adb.AdbStatus
 import com.example.model.AppLanguage
 import com.example.ui.components.LiquidGlassCard
@@ -43,20 +47,26 @@ import com.example.ui.i18n.tr
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalAmanDirection
 import com.example.ui.theme.LocalLiquidGlass
+import kotlinx.coroutines.launch
 
 /**
  * One-time pairing with the phone's own Wireless debugging.
  *
- * The user opens Settings → Developer options → Wireless debugging, taps
- * "Pair device with pairing code" and types the six digits plus the two ports here. After
- * that Aman holds its own ADB key and no helper app is needed again.
+ * The phone shows a dialog with exactly two things: a six-digit pairing code and an
+ * "IP address & Port" line. Both go here, typed by the user, so pairing never depends on
+ * mDNS discovery working (it often does not on the device's own interface). Automatic
+ * discovery stays as a helper button, never as a blocker.
+ *
+ * The connect port is a different number, shown on the main Wireless debugging screen; it
+ * is optional here because it is discovered after pairing, and the app says so when it
+ * cannot find it.
  */
 @Composable
 fun AdbPairingScreen(
     status: AdbStatus,
     busy: Boolean,
     message: String,
-    onPair: (pairingPort: Int, connectPort: Int, code: String) -> Unit,
+    onPair: (host: String, pairingPort: Int, connectPort: Int, code: String) -> Unit,
     onGrant: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -64,13 +74,19 @@ fun AdbPairingScreen(
     val lang = LocalAppLanguage.current
     val glass = LocalLiquidGlass.current
     val tokens = LocalAmanDirection.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    var pairingPort by remember { mutableStateOf(if (status.pairingPort > 0) status.pairingPort.toString() else "") }
-    var connectPort by remember { mutableStateOf(if (status.connectPort > 0) status.connectPort.toString() else "") }
     var code by remember { mutableStateOf("") }
-    // A failed attempt means the ports could not be discovered, so open them straight away
-    // instead of making the user hunt for the toggle.
-    var showAdvanced by remember(status.state) { mutableStateOf(status.state == AdbLinkState.ERROR) }
+    var host by remember { mutableStateOf("127.0.0.1") }
+    var pairingPort by remember {
+        mutableStateOf(if (status.pairingPort > 0) status.pairingPort.toString() else "")
+    }
+    var connectPort by remember {
+        mutableStateOf(if (status.connectPort > 0) status.connectPort.toString() else "")
+    }
+    var discovering by remember { mutableStateOf(false) }
+    var localHint by remember { mutableStateOf("") }
 
     val paired = status.state == AdbLinkState.PAIRED
     val accent = when (status.state) {
@@ -104,12 +120,17 @@ fun AdbPairingScreen(
         }
 
         LiquidGlassCard(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = tr(lang, "في بوب-أب «إقران الجهاز بكود إقران» هتلاقي حاجتين بس:", "In the \"Pair device with pairing code\" dialog you will see two things:"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = glass.subtleText
+                )
                 Text(
                     text = tr(
                         lang,
-                        "أندرويد مش بيسمح لأي تطبيق يسمع صوت الطرف الآخر. الإقران مرة واحدة بس، وبعدها أمان بيدخل بنفسه على الجهاز من غير أي تطبيق مساعد.",
-                        "Android does not let an app hear the other party. Pair once, then Aman gets in by itself with no helper app."
+                        "• «رمز إقران Wi-Fi» = 6 أرقام → خانة الكود\n• «عنوان IP والمنفذ» = 192.168.1.7:34151 → الـIP في خانة العنوان، والرقم اللي بعد النقطتين في خانة منفذ الإقران",
+                        "• \"Wi-Fi pairing code\" = 6 digits → the code field\n• \"IP address & port\" = 192.168.1.7:34151 → IP in the address field, the number after the colon in the pairing-port field"
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = glass.subtleText
@@ -117,10 +138,10 @@ fun AdbPairingScreen(
                 Text(
                     text = tr(
                         lang,
-                        "١) الإعدادات ← خيارات المطوّر ← تصحيح الأخطاء اللاسلكي (شغّله والواي فاي متصل)\n٢) اضغط «إقران الجهاز بكود إقران»\n٣) اكتب الـ6 أرقام هنا بس — أمان بيلاقي المنافذ لوحده",
-                        "1) Settings → Developer options → Wireless debugging (on, with Wi-Fi connected)\n2) Tap Pair device with pairing code\n3) Type the six digits here only — Aman finds the ports itself"
+                        "منفذ الاتصال حاجة تانية: موجود في شاشة «تصحيح الأخطاء اللاسلكي» الرئيسية (مش في البوب-أب). سيبه فاضي وأمان هيلاقيه، أو اكتبه لو عرفه.",
+                        "The connect port is different: it is on the main Wireless debugging screen, not in the dialog. Leave it empty and Aman will find it, or type it if you know it."
                     ),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = glass.subtleText
                 )
             }
@@ -133,49 +154,76 @@ fun AdbPairingScreen(
                     onValueChange = { input -> code = input.filter { it.isDigit() }.take(6) },
                     label = { Text(tr(lang, "كود الإقران (6 أرقام)", "Pairing code (6 digits)")) },
                     singleLine = true,
-                    enabled = !paired && !busy,
+                    enabled = !busy,
                     textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("adb_pairing_code_field")
                 )
-                if (showAdvanced) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = pairingPort,
-                            onValueChange = { input -> pairingPort = input.filter { it.isDigit() }.take(5) },
-                            label = { Text(tr(lang, "منفذ الإقران", "Pairing port")) },
-                            singleLine = true,
-                            enabled = !paired && !busy,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("adb_pairing_port_field")
-                        )
-                        OutlinedTextField(
-                            value = connectPort,
-                            onValueChange = { input -> connectPort = input.filter { it.isDigit() }.take(5) },
-                            label = { Text(tr(lang, "منفذ الاتصال", "Connect port")) },
-                            singleLine = true,
-                            enabled = !paired && !busy,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("adb_connect_port_field")
-                        )
-                    }
-                    Spacer(Modifier.height(2.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = host,
+                        onValueChange = { host = it.take(40) },
+                        label = { Text(tr(lang, "العنوان (IP)", "Address (IP)")) },
+                        singleLine = true,
+                        enabled = !busy,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .testTag("adb_pairing_host_field")
+                    )
+                    OutlinedTextField(
+                        value = pairingPort,
+                        onValueChange = { pairingPort = it.filter { c -> c.isDigit() }.take(5) },
+                        label = { Text(tr(lang, "منفذ الإقران", "Pairing port")) },
+                        singleLine = true,
+                        enabled = !busy,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("adb_pairing_port_field")
+                    )
                 }
+                OutlinedTextField(
+                    value = connectPort,
+                    onValueChange = { connectPort = it.filter { c -> c.isDigit() }.take(5) },
+                    label = { Text(tr(lang, "منفذ الاتصال (اختياري)", "Connect port (optional)")) },
+                    singleLine = true,
+                    enabled = !busy,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMonoFamily),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("adb_connect_port_field")
+                )
                 TextButton(
-                    onClick = { showAdvanced = !showAdvanced },
-                    modifier = Modifier.testTag("adb_pairing_advanced_toggle")
+                    onClick = {
+                        scope.launch {
+                            discovering = true
+                            localHint = ""
+                            val p = AdbPortDiscovery.findPairingPort(context)
+                            val c = AdbPortDiscovery.findConnectPort(context)
+                            if (p != null) pairingPort = p.toString()
+                            if (c != null) connectPort = c.toString()
+                            localHint = when {
+                                p != null && c != null -> "الاكتشاف لقى المنفذين ✓"
+                                p != null -> "الاكتشاف لقى منفذ الإقران، ومنفذ الاتصال لأ — اكتبه من شاشة التصحيح اللاسلكي"
+                                else -> "الاكتشاف مالقيش حاجة — اكتب المنفذين من الشاشة زي ما هو مكتوب"
+                            }
+                            discovering = false
+                        }
+                    },
+                    enabled = !busy && !discovering,
+                    modifier = Modifier.testTag("adb_pairing_discover_button")
                 ) {
                     Text(
-                        text = if (showAdvanced) {
-                            tr(lang, "إخفاء المنافذ اليدوية", "Hide manual ports")
+                        text = if (discovering) {
+                            tr(lang, "بيدوّر…", "Searching…")
                         } else {
-                            tr(lang, "متقدم: إدخال المنافذ يدويًا", "Advanced: enter ports by hand")
+                            tr(lang, "اكتشف المنافذ تلقائيًا", "Find the ports automatically")
                         },
                         color = glass.subtleText,
                         style = MaterialTheme.typography.labelMedium
@@ -183,14 +231,14 @@ fun AdbPairingScreen(
                 }
                 Button(
                     onClick = {
-                        onPair(pairingPort.toIntOrNull() ?: 0, connectPort.toIntOrNull() ?: 0, code)
+                        onPair(host, pairingPort.toIntOrNull() ?: 0, connectPort.toIntOrNull() ?: 0, code)
                     },
                     enabled = !busy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = tokens.accent,
                         contentColor = tokens.onAccent
                     ),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(tokens.radius(14.dp)),
+                    shape = RoundedCornerShape(tokens.radius(14.dp)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
@@ -202,10 +250,7 @@ fun AdbPairingScreen(
                     )
                 }
                 if (paired) {
-                    TextButton(
-                        onClick = onGrant,
-                        modifier = Modifier.testTag("adb_grant_button")
-                    ) {
+                    TextButton(onClick = onGrant, modifier = Modifier.testTag("adb_grant_button")) {
                         Text(
                             text = tr(lang, "منح أمان صلاحية تشغيل التصحيح بعد الريستارت", "Let Aman re-enable debugging after a reboot"),
                             color = MaterialTheme.colorScheme.onSurface
@@ -215,11 +260,7 @@ fun AdbPairingScreen(
             }
         }
 
-        LiquidGlassCard(
-            cornerRadius = 24.dp,
-            accentTint = accent,
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        LiquidGlassCard(cornerRadius = 24.dp, accentTint = accent, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = when (status.state) {
@@ -231,18 +272,13 @@ fun AdbPairingScreen(
                     color = accent
                 )
                 if (status.detail.isNotBlank()) {
-                    Text(
-                        text = status.detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = glass.subtleText
-                    )
+                    Text(status.detail, style = MaterialTheme.typography.bodySmall, color = glass.subtleText)
+                }
+                if (localHint.isNotBlank()) {
+                    Text(localHint, style = MaterialTheme.typography.bodySmall, color = glass.subtleText)
                 }
                 if (message.isNotBlank()) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = glass.subtleText
-                    )
+                    Text(message, style = MaterialTheme.typography.bodySmall, color = glass.subtleText)
                 }
             }
         }

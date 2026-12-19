@@ -1,6 +1,7 @@
 package com.example.adb
 
 import android.content.Context
+import android.provider.Settings
 import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.FileKeyProvider
 import java.io.File
@@ -36,6 +37,7 @@ object AdbBridge {
     private const val PREFS = "aman_adb"
     private const val KEY_PAIRED = "paired"
     private const val KEY_CONNECT_PORT = "connect_port"
+    private const val KEY_HOST = "host"
 
     private val _status = MutableStateFlow(AdbStatus())
     val status: StateFlow<AdbStatus> = _status
@@ -57,6 +59,17 @@ object AdbBridge {
 
     private fun keyFile(context: Context): File =
         File(File(context.filesDir, "adb"), "adbkey").apply { parentFile?.mkdirs() }
+
+    /**
+     * Wireless debugging publishes its listening port in Settings.Global on most builds.
+     * Reading it is a plain read of a world-readable key; if the key is absent or protected
+     * this returns -1 and discovery or the user's own value takes over.
+     */
+    private fun systemConnectPort(context: Context): Int = try {
+        Settings.Global.getInt(context.contentResolver, "adb_wifi_port", -1)
+    } catch (_: Throwable) {
+        -1
+    }
 
     private fun keyProvider(context: Context) =
         FileKeyProvider(keyFile(context), identityComment = "aman@android")
@@ -86,6 +99,7 @@ object AdbBridge {
      */
     suspend fun pair(
         context: Context,
+        host: String,
         pairingPort: Int,
         connectPort: Int,
         code: String
@@ -100,6 +114,7 @@ object AdbBridge {
             )
         }
         // Ports are found on the device (mDNS) unless the user typed them by hand.
+        val target = host.trim().ifBlank { HOST }
         val resolvedPairingPort = if (pairingPort > 0) pairingPort else AdbPortDiscovery.findPairingPort(context)
         if (resolvedPairingPort == null || resolvedPairingPort <= 0) {
             return@withContext AdbStatus(
@@ -109,12 +124,15 @@ object AdbBridge {
                 pairingPort
             )
         }
-        val resolvedConnectPort = if (connectPort > 0) connectPort else AdbPortDiscovery.findConnectPort(context)
-            ?: prefs(context).getInt(KEY_CONNECT_PORT, 0)
+        val resolvedConnectPort = when {
+            connectPort > 0 -> connectPort
+            systemConnectPort(context) > 0 -> systemConnectPort(context)
+            else -> AdbPortDiscovery.findConnectPort(context) ?: prefs(context).getInt(KEY_CONNECT_PORT, 0)
+        }
         val pairingPortFinal = resolvedPairingPort
         val result = try {
             withTimeoutOrNull(PAIR_TIMEOUT_MS) {
-                AdbClient.pairTls(HOST, pairingPortFinal, trimmed, keyProvider(context))
+                AdbClient.pairTls(target, pairingPortFinal, trimmed, keyProvider(context))
             } ?: Result.failure<Any>(
                 IllegalStateException("انتهت المهلة (${PAIR_TIMEOUT_MS / 1000} ثانية) قبل ما الإقران يكتمل — اتأكد إن بوب-أب الإقران لسه مفتوح")
             )
@@ -125,6 +143,7 @@ object AdbBridge {
             prefs(context).edit()
                 .putBoolean(KEY_PAIRED, true)
                 .putInt(KEY_CONNECT_PORT, resolvedConnectPort)
+                .putString(KEY_HOST, target)
                 .apply()
             val ping = shell(context, "echo aman-ok")
             val detail = if (ping.isSuccess && ping.getOrNull()?.contains("aman-ok") == true) {
@@ -152,9 +171,10 @@ object AdbBridge {
     suspend fun shell(context: Context, command: String): Result<String> =
         withContext(Dispatchers.IO) {
             val port = prefs(context).getInt(KEY_CONNECT_PORT, 0)
+            val host = prefs(context).getString(KEY_HOST, HOST) ?: HOST
             if (port <= 0) return@withContext Result.failure(IllegalStateException("الجهاز مش مقرون"))
             try {
-                AdbClient.connectTls(HOST, port, keyProvider(context)).use { client ->
+                AdbClient.connectTls(host, port, keyProvider(context)).use { client ->
                     val result = client.shell(command)
                     if (result.isSuccess) {
                         Result.success(result.stdoutText)

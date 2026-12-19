@@ -295,13 +295,13 @@ fun AmanApp(
                             status = adbStatus,
                             busy = adbBusy,
                             message = adbMessage,
-                            onPair = { pairingPort, connectPort, code ->
+                            onPair = { host, pairingPort, connectPort, code ->
                                 adbScope.launch {
                                     adbBusy = true
                                     adbMessage = ""
                                     try {
                                         val result = com.example.adb.AdbBridge.pair(
-                                            context, pairingPort, connectPort, code
+                                            context, host, pairingPort, connectPort, code
                                         )
                                         adbMessage = if (result.state == com.example.adb.AdbLinkState.PAIRED) {
                                             "تم الإقران. اضغط «منح أمان صلاحية…» عشان يفضل شغال بعد الريستارت."
