@@ -2,6 +2,9 @@ name: Emulator check
 
 # Runs Aman on a real Android system image (API 33, wireless debugging available) so the
 # pairing screen, the notification and the settings intent can be exercised without a phone.
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
   push:
