@@ -16,18 +16,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
       - name: Show SDK
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           ls "$ANDROID_HOME" || true
       - name: Build debug APK
         run: |
-          chmod +x gradlew 2>/dev/null || true
-          if [ -x ./gradlew ]; then
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
-          else
-            gradle :app:assembleDebug --no-daemon --stacktrace
-          fi
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          gradle --version
+          gradle :app:assembleDebug --no-daemon --stacktrace 2>&1 | tail -40
       - name: Run on emulator
         uses: ReactiveCircus/android-emulator-runner@v2
         with:
