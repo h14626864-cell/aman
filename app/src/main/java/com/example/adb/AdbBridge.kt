@@ -17,7 +17,9 @@ data class AdbStatus(
     val state: AdbLinkState = AdbLinkState.NOT_PAIRED,
     val detail: String = "",
     val connectPort: Int = 0,
-    val pairingPort: Int = 0
+    val pairingPort: Int = 0,
+    /** The exact endpoint the last attempt used, kept for the copyable log line. */
+    val endpoint: String = ""
 )
 
 /**
@@ -81,6 +83,10 @@ object AdbBridge {
     fun load(context: Context) {
         val p = prefs(context)
         val connectPort = p.getInt(KEY_CONNECT_PORT, 0)
+        val storedPairing = p.getInt(KEY_PENDING_PAIR_PORT, 0)
+        if (storedPairing > 0 && storedPairing == connectPort) {
+            p.edit().remove(KEY_PENDING_PAIR_PORT).apply()
+        }
         val paired = p.getBoolean(KEY_PAIRED, false)
         _status.value = AdbStatus(
             state = if (paired) AdbLinkState.PAIRED else AdbLinkState.NOT_PAIRED,
@@ -117,8 +123,14 @@ object AdbBridge {
             )
         }
         // Ports are found on the device (mDNS) unless the user typed them by hand.
-        val target = host.trim().ifBlank { HOST }
-        val resolvedPairingPort = if (pairingPort > 0) pairingPort else AdbPortDiscovery.findPairingPort(context)
+        // Discovery first: while the pairing dialog is open adbd advertises
+        // _adb-tls-pairing._tcp with the port the code belongs to. A stored or typed port is
+        // only a fallback, because the port shown on the main Wireless debugging screen is the
+        // *connect* port and pairing against it fails with a TLS handshake error.
+        val discoveredPairing = AdbPortDiscovery.findPairingService(context)
+        val manualPairingPort = pairingPort.takeIf { it > 0 && it != connectPort }
+        val target = (discoveredPairing?.host?.takeIf { it.isNotBlank() } ?: host.trim().ifBlank { HOST })
+        val resolvedPairingPort = discoveredPairing?.port ?: manualPairingPort
         if (resolvedPairingPort == null || resolvedPairingPort <= 0) {
             return@withContext AdbStatus(
                 AdbLinkState.ERROR,
@@ -129,8 +141,9 @@ object AdbBridge {
         }
         val resolvedConnectPort = when {
             connectPort > 0 -> connectPort
-            systemConnectPort(context) > 0 -> systemConnectPort(context)
-            else -> AdbPortDiscovery.findConnectPort(context) ?: prefs(context).getInt(KEY_CONNECT_PORT, 0)
+            else -> AdbPortDiscovery.findConnectService(context)?.port
+                ?: systemConnectPort(context).takeIf { it > 0 }
+                ?: prefs(context).getInt(KEY_CONNECT_PORT, 0)
         }
         val pairingPortFinal = resolvedPairingPort
         val result = try {
@@ -156,7 +169,7 @@ object AdbBridge {
                 recordError(context, "paired but shell failed on port $resolvedConnectPort: $whyPing")
                 "تم الإقران، بس مش قادر أفتح جلسة على منفذ الاتصال ($resolvedConnectPort). افتح شاشة «تصحيح الأخطاء اللاسلكي» الرئيسية واكتب المنفذ اللي فيها في «متقدم»."
             }
-            AdbStatus(AdbLinkState.PAIRED, detail, resolvedConnectPort, pairingPortFinal)
+            AdbStatus(AdbLinkState.PAIRED, detail, resolvedConnectPort, pairingPortFinal, "$target:$pairingPortFinal")
         } else {
             val error = result.exceptionOrNull()
             val why = buildString {
@@ -164,7 +177,7 @@ object AdbBridge {
                 append(error?.message?.takeIf { it.isNotBlank() } ?: "فشل الإقران")
             }
             recordError(context, "pair pairingPort=$pairingPortFinal connectPort=$resolvedConnectPort -> $why")
-            AdbStatus(AdbLinkState.ERROR, why, resolvedConnectPort, pairingPortFinal)
+            AdbStatus(AdbLinkState.ERROR, why, resolvedConnectPort, pairingPortFinal, "$target:$pairingPortFinal")
         }
         _status.value = status
         status

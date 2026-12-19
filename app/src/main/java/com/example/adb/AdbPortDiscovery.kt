@@ -19,27 +19,35 @@ object AdbPortDiscovery {
     private const val PAIRING_SERVICE = "_adb-tls-pairing._tcp"
     private const val CONNECT_SERVICE = "_adb-tls-connect._tcp"
 
-    suspend fun findPairingPort(context: Context, timeoutMs: Long = 6_000): Int? =
+    data class AdbService(val host: String?, val port: Int)
+
+    suspend fun findPairingService(context: Context, timeoutMs: Long = 6_000): AdbService? =
         discover(context, PAIRING_SERVICE, timeoutMs)
 
-    suspend fun findConnectPort(context: Context, timeoutMs: Long = 6_000): Int? =
+    suspend fun findConnectService(context: Context, timeoutMs: Long = 6_000): AdbService? =
         discover(context, CONNECT_SERVICE, timeoutMs)
 
-    private suspend fun discover(context: Context, serviceType: String, timeoutMs: Long): Int? =
+    suspend fun findPairingPort(context: Context, timeoutMs: Long = 6_000): Int? =
+        findPairingService(context, timeoutMs)?.port
+
+    suspend fun findConnectPort(context: Context, timeoutMs: Long = 6_000): Int? =
+        findConnectService(context, timeoutMs)?.port
+
+    private suspend fun discover(context: Context, serviceType: String, timeoutMs: Long): AdbService? =
         withTimeoutOrNull(timeoutMs) {
             val nsd = context.getSystemService(Context.NSD_SERVICE) as? NsdManager
                 ?: return@withTimeoutOrNull null
-            suspendCancellableCoroutine { cont ->
+            suspendCancellableCoroutine<AdbService?> { cont ->
                 var listener: NsdManager.DiscoveryListener? = null
                 var finished = false
-                fun finish(port: Int?) {
+                fun finish(service: AdbService?) {
                     if (finished) return
                     finished = true
                     try {
                         listener?.let { nsd.stopServiceDiscovery(it) }
                     } catch (_: Throwable) {
                     }
-                    if (cont.isActive) cont.resume(port)
+                    if (cont.isActive) cont.resume(service)
                 }
                 listener = object : NsdManager.DiscoveryListener {
                     override fun onDiscoveryStarted(serviceType: String) {}
@@ -48,7 +56,23 @@ object AdbPortDiscovery {
                     override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = finish(null)
                     override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
                     override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                        if (serviceInfo.port > 0) finish(serviceInfo.port)
+                        // NsdServiceInfo from discovery carries no port; it only arrives after
+                        // resolveService, which is why reading .port here always found nothing.
+                        if (serviceInfo.port > 0) {
+                            finish(AdbService(serviceInfo.host?.hostAddress, serviceInfo.port))
+                            return
+                        }
+                        try {
+                            nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+                                override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {}
+                                override fun onServiceResolved(info: NsdServiceInfo) {
+                                    if (info.port > 0) {
+                                        finish(AdbService(info.host?.hostAddress, info.port))
+                                    }
+                                }
+                            })
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
                 try {

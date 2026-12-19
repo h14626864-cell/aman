@@ -1,0 +1,46 @@
+name: Emulator check
+
+# Runs Aman on a real Android system image (API 33, wireless debugging available) so the
+# pairing screen, the notification and the settings intent can be exercised without a phone.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew || true
+          gradle :app:assembleDebug --no-daemon
+      - name: Run on emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm grant com.aistudio.amanvoice.qrmxkp android.permission.POST_NOTIFICATIONS || true
+            adb shell am start -n com.aistudio.amanvoice.qrmxkp/com.example.MainActivity
+            sleep 5
+            adb exec-out screencap -p > launch.png
+            adb shell settings put global development_settings_enabled 1
+            adb shell settings put global adb_wifi_enabled 1
+            sleep 3
+            adb shell dumpsys connectivity | grep -i adb || true
+            adb exec-out screencap -p > wireless.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-screenshots
+          path: '*.png'
