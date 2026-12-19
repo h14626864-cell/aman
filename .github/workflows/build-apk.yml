@@ -1,0 +1,89 @@
+name: Build Aman APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+          log-accepted-android-sdk-licenses: false
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Restore debug signing key
+        id: keystore-cache
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: aman-debug-keystore-v1
+
+      - name: Create debug signing key
+        if: steps.keystore-cache.outputs.cache-hit != 'true'
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Check Pyvo model is bundled
+        run: |
+          ls -l app/src/main/assets/models/ || true
+          if [ ! -f app/src/main/assets/models/pyvo17_fp16.onnx ] && [ ! -f app/src/main/assets/models/pyvo17.onnx ]; then
+            echo "::warning::No Pyvo model in app/src/main/assets/models/ - the APK will build but detection stays off"
+          fi
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aman-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      # Build numbers continue from the previous repository, which stopped at build 56.
+      - name: Compute build number
+        id: buildno
+        run: echo "number=$((56 + ${{ github.run_number }}))" >> "$GITHUB_OUTPUT"
+
+      - name: Publish debug release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: aman-debug-build-${{ steps.buildno.outputs.number }}
+          name: Aman debug build ${{ steps.buildno.outputs.number }}
+          body: |
+            Debug-signed test build from commit ${{ github.sha }}.
+
+            - Synthetic-voice detection runs on the phone with the bundled Pyvo 1.7 model, every 4 seconds of the call.
+            - No call audio leaves the device.
+            - Far-end call audio: root recorder first, then Shizuku, then speakerphone plus microphone.
+
+            Install with `adb install -r app-debug.apk`, or open the APK on the phone.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          prerelease: true

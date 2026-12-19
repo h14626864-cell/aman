@@ -1,0 +1,43 @@
+{
+ "model": "pyvo-1.7",
+ "score": "fake_prob = probability-like synthetic confidence in [0,1], not calibrated",
+ "tau_lo": 0.7,
+ "tau_hi": 0.9138,
+ "decision_rule": "best-of-3 windows; p >= tau_hi -> synthetic; p <= tau_lo -> real; otherwise inconclusive",
+ "tau_lo_source": "93rd percentile of the 96 genuine clips in the internal Arabic validation carve (never trained on)",
+ "tau_hi_source": "10th percentile of the 218 spoof clips in the same carve",
+ "window": {
+  "samples": 64600,
+  "seconds": 4.0375,
+  "sample_rate": 16000,
+  "windows_per_clip": 3
+ },
+ "measured_on_heldout": {
+  "xtts_v2_recall": {
+   "value": 0.9917,
+   "n": 600
+  },
+  "aradf_reserved_spoof_recall": {
+   "value": 0.993,
+   "n": 838
+  },
+  "aradf_reserved_bona_fpr": {
+   "value": 0.059,
+   "n": 391
+  },
+  "aradf_reserved_auc": {
+   "value": 0.9918,
+   "n": "391 bona / 838 spoof"
+  },
+  "real_clip_fpr": {
+   "value": 0.026,
+   "n": 1366,
+   "note": "2.7% at the recording level on the 737-recording test set"
+  },
+  "mms_recall": {
+   "value": 0.975,
+   "n": 200,
+   "note": "measured earlier; the 200-clip set is not on disk in the current workspace"
+  }
+ }
+}
