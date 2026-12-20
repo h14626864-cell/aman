@@ -1,13 +1,13 @@
 name: APK build
 
-# Builds the debug APK and publishes a direct download link for handing a build to a tester.
+# Builds the debug APK, publishes it as a GitHub release asset and a direct download link.
 on:
   workflow_dispatch:
   push:
     branches: [ apk-build ]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   apk:
@@ -36,18 +36,18 @@ jobs:
         run: |
           ls -l app/build/outputs/apk/debug/app-debug.apk
           md5sum app/build/outputs/apk/debug/app-debug.apk | tee md5.txt
-      - name: Upload APK
-        run: |
-          curl -sS -F "file=@app/build/outputs/apk/debug/app-debug.apk" "$APK_HOST_A" | tee host-a.json || true
-          curl -sS -F "file=@app/build/outputs/apk/debug/app-debug.apk" "$APK_HOST_B" | tee host-b.txt || true
-        env:
-          APK_HOST_A: https://upload.gofile.io/uploadfile
-          APK_HOST_B: https://0x0.st
-      - name: Print links
-        run: |
-          echo "=== HOST A ==="; cat host-a.json || true
-          echo "=== HOST B ==="; cat host-b.txt || true
-          echo "=== MD5 ==="; cat md5.txt || true
+      - name: Publish release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          name: Aman v0.1.0 (debug)
+          body: |
+            Debug build of the Aman app with the current fixes:
+            contacts permission asked inside the contacts tab, no prompts at launch,
+            overlay permission asked only when a call is placed.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          prerelease: true
+          fail_on_unmatched_files: true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
