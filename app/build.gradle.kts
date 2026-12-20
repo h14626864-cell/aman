@@ -115,7 +115,9 @@ dependencies {
   implementation(libs.okhttp)
   implementation(libs.onnxruntime.android)
   // On-device Arabic speech recognition for live keyword alerts (Apache-2.0).
-  implementation("com.alphacephei:vosk-android:0.3.47")
+  // The AAR is vendored in app/libs so a build never depends on Maven Central for it
+  // (Maven Central answered 429 once and failed the whole build).
+  implementation(files("libs/vosk-android-0.3.47.aar"))
   // In-app ADB (wireless-debugging pairing + shell) — vendored from adb-kt (Apache-2.0).
   implementation("com.squareup.okio:okio:3.18.1")
   implementation("org.bouncycastle:bcprov-jdk18on:1.85")
