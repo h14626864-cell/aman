@@ -46,21 +46,18 @@ jobs:
       - name: Publish release asset
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.0
-          name: Aman v0.2.0 (debug)
+          tag_name: v0.3.0
+          name: Aman v0.3.0 (debug)
           body: |
-            Debug build. What changed in this build:
-            - Pairing no longer claims "paired" when the ADB link is down. The pairing
-              screen now checks a real shell round-trip and says either
-              "مقرون — الاتصال شغّال" or "مقرون — الاتصال واقف" with a refresh button.
-            - The connect port is re-read from the phone (mDNS / adb_wifi_port) whenever it
-              changes, which is what happens every time Wi-Fi or the network is toggled.
-              That is why the app said "paired" and the call said "not paired".
-            - With Wi-Fi up, the call downlink is captured directly (no speakerphone);
-              without Wi-Fi the microphone route runs on speaker instead of waiting for a
-              connection that cannot exist, and it no longer reports the audio as unclear.
-            - If the direct route dies mid-call, the microphone takes over for the rest of
-              the call.
+            Debug build. New in this build: live call-context analysis.
+            - The call audio (direct downlink, or speaker + microphone) is transcribed on the
+              device by an Arabic recogniser. Nothing is uploaded for this part.
+            - Watched words (فيزا، بنك، تحويل، OTP ... editable in Settings) fire an instant
+              alert: banner, vibration and a notification the moment the word is said.
+            - Optional AI read: paste your own Gemini API key and the transcript (text only,
+              never audio) is sent to Google for a scam assessment.
+            - The ~100 MB Arabic speech model downloads once from Settings, then works offline.
+            Also includes the pairing-link fix from v0.2.0.
           files: app/build/outputs/apk/debug/app-debug.apk
           prerelease: true
           fail_on_unmatched_files: true
