@@ -519,7 +519,7 @@ fun SettingsScreen(
                             )
                         }
                         TextButton(
-                            onClick = { onSetGeminiKey(geminiInput) },
+                            onClick = { onSetGeminiApiKey(geminiInput) },
                             modifier = Modifier.testTag("gemini_key_save")
                         ) {
                             Text(tr(lang, "حفظ المفتاح", "Save key"), color = MaterialTheme.colorScheme.onSurface)
