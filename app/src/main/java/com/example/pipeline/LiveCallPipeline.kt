@@ -299,14 +299,14 @@ class LiveCallPipeline(
                     it.copy(
                         chunksProcessed = it.chunksProcessed + 1,
                         warningBannerAr = if (isFarEndCapture) {
-                            "مفيش صوت واصل من المكالمة عبر Shizuku — اتأكد إن Shizuku لسه شغّال وإن الصلاحية متاحة لأمان"
+                            "مفيش صوت واصل من المكالمة على المسار المباشر — اتأكد إن الاتصال لسه شغّال من شاشة الإقران"
                         } else {
-                            "لا يمكن تحليل صوت الطرف الآخر بوضوح بدون مكبر الصوت — أمان يفعّله تلقائياً للتحليل"
+                            "مفيش صوت واصل للمايك دلوقتي — خلي المكالمة على السبيكر والصوت مفتوح"
                         },
                         warningBannerEn = if (isFarEndCapture) {
-                            "No call audio is arriving through Shizuku - check that Shizuku is still running and that Aman still has the grant"
+                            "No call audio is arriving on the direct route - check the pairing screen that the link is still up"
                         } else {
-                            "The far-end voice cannot be analyzed clearly without speakerphone - Aman enables it automatically for analysis"
+                            "No audio is reaching the microphone - keep the call on speaker with the volume up"
                         }
                     )
                 }

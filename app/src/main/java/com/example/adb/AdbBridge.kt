@@ -1,11 +1,14 @@
 package com.example.adb
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.provider.Settings
 import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.FileKeyProvider
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -19,8 +22,27 @@ data class AdbStatus(
     val connectPort: Int = 0,
     val pairingPort: Int = 0,
     /** The exact endpoint the last attempt used, kept for the copyable log line. */
-    val endpoint: String = ""
+    val endpoint: String = "",
+    /**
+     * True only when a real shell round-trip just succeeded. The stored flag alone is not
+     * proof: Wireless debugging restarts with a new connect port whenever Wi-Fi or the
+     * network changes, so a saved port goes stale while the pairing itself stays valid.
+     */
+    val reachable: Boolean = false
 )
+
+/** Wi-Fi or Ethernet is up, which is what Wireless debugging (and its adbd) needs. */
+fun hasLanNetwork(context: Context): Boolean = try {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    val network = cm?.activeNetwork
+    val caps = network?.let { cm.getNetworkCapabilities(it) }
+    caps != null && (
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        )
+} catch (_: Throwable) {
+    false
+}
 
 /**
  * Aman's own ADB connection to the phone it runs on.
@@ -32,10 +54,17 @@ data class AdbStatus(
  *
  * The ADB private key lives in app-private storage (filesDir/adb/adbkey), which Android
  * sandboxes to this uid; it is generated once and reused, so pairing is a one-time step.
+ *
+ * Pairing and connection are two different things. adbd picks a new random connect port
+ * every time it starts (toggling Wi-Fi, turning the network on, a reboot), so the saved
+ * port is refreshed from the device itself before anything is reported as broken.
  */
 object AdbBridge {
     private const val HOST = "127.0.0.1"
     private const val PAIR_TIMEOUT_MS = 25_000L
+    private const val SHELL_TIMEOUT_MS = 12_000L
+    private const val PROBE_TIMEOUT_MS = 7_000L
+    private const val DISCOVERY_TIMEOUT_MS = 4_000L
     private const val PREFS = "aman_adb"
     private const val KEY_PAIRED = "paired"
     private const val KEY_CONNECT_PORT = "connect_port"
@@ -43,6 +72,7 @@ object AdbBridge {
     private const val KEY_PENDING_HOST = "pending_host"
     private const val KEY_PENDING_PAIR_PORT = "pending_pair_port"
     private const val KEY_PENDING_CONNECT_PORT = "pending_connect_port"
+    private const val PROBE_COMMAND = "echo aman-ok"
 
     private val _status = MutableStateFlow(AdbStatus())
     val status: StateFlow<AdbStatus> = _status
@@ -90,7 +120,14 @@ object AdbBridge {
         val paired = p.getBoolean(KEY_PAIRED, false)
         _status.value = AdbStatus(
             state = if (paired) AdbLinkState.PAIRED else AdbLinkState.NOT_PAIRED,
-            connectPort = connectPort
+            detail = if (paired && connectPort <= 0) {
+                "الإقران محفوظ بس منفذ الاتصال لسه مش معروف — بيدوّر عليه تلقائياً"
+            } else {
+                ""
+            },
+            connectPort = connectPort,
+            // Nothing has been verified yet in this process.
+            reachable = false
         )
     }
 
@@ -99,6 +136,121 @@ object AdbBridge {
         try { keyFile(context).delete() } catch (_: Throwable) {}
         try { File(keyFile(context).parentFile, "adbkey.pub").delete() } catch (_: Throwable) {}
         _status.value = AdbStatus()
+    }
+
+    /** One shell round-trip against an explicit endpoint, with its own timeout. */
+    private suspend fun shellOnce(host: String, port: Int, command: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            if (port <= 0) return@withContext Result.failure(IllegalStateException("منفذ غير صالح"))
+            try {
+                withTimeoutOrNull(SHELL_TIMEOUT_MS) {
+                    AdbClient.connectTls(host, port, keyProvider(context)).use { client ->
+                        val result = client.shell(command)
+                        if (result.isSuccess) {
+                            Result.success(result.stdoutText)
+                        } else {
+                            Result.failure(
+                                IllegalStateException(
+                                    result.stderrText.ifBlank { "exit ${result.exitCode}" }
+                                )
+                            )
+                        }
+                    }
+                } ?: Result.failure(IllegalStateException("انتهت مهلة الاتصال على المنفذ $port"))
+            } catch (t: Throwable) {
+                Result.failure(t)
+            }
+        }
+
+    private suspend fun probe(context: Context, host: String, port: Int): Boolean =
+        port > 0 && shellOnce(host, port, PROBE_COMMAND).getOrNull()?.contains("aman-ok") == true
+
+    /**
+     * The connect port as the device currently has it. adbd's port changes on every restart,
+     * so the stored value is the last resort, not the first answer.
+     */
+    private suspend fun resolveConnectPort(context: Context, allowDiscovery: Boolean): Int {
+        if (allowDiscovery) {
+            AdbPortDiscovery.findConnectService(context, DISCOVERY_TIMEOUT_MS)
+                ?.port?.takeIf { it > 0 }?.let { return it }
+        }
+        systemConnectPort(context).takeIf { it > 0 }?.let { return it }
+        return prefs(context).getInt(KEY_CONNECT_PORT, 0)
+    }
+
+    /**
+     * Best-effort: turns Wireless debugging back on with the WRITE_SECURE_SETTINGS grant the
+     * user gave from the pairing screen. Without it, a Wi-Fi toggle leaves adbd off and the
+     * direct audio route is impossible until the user opens developer options again.
+     */
+    private suspend fun tryReEnableWirelessDebugging(context: Context): Boolean = try {
+        val resolver = context.contentResolver
+        val wifiOn = Settings.Global.getInt(resolver, "adb_wifi_enabled", 0) == 1
+        if (wifiOn) {
+            false
+        } else {
+            Settings.Global.putInt(resolver, "adb_enabled", 1)
+            Settings.Global.putInt(resolver, "adb_wifi_enabled", 1)
+            delay(2_500)
+            true
+        }
+    } catch (_: SecurityException) {
+        false
+    } catch (_: Throwable) {
+        false
+    }
+
+    /**
+     * Makes the link usable right now and reports the truth: probes the stored port, then
+     * the port the device publishes, re-enabling Wireless debugging when the grant allows.
+     */
+    suspend fun ensureConnected(context: Context): AdbStatus = withContext(Dispatchers.IO) {
+        val p = prefs(context)
+        val paired = p.getBoolean(KEY_PAIRED, false)
+        if (!paired) {
+            val status = AdbStatus(AdbLinkState.NOT_PAIRED, "الجهاز مش مقرون")
+            _status.value = status
+            return@withContext status
+        }
+        val host = p.getString(KEY_HOST, HOST) ?: HOST
+        val stored = p.getInt(KEY_CONNECT_PORT, 0)
+        if (stored > 0 && probe(context, host, stored)) {
+            val status = AdbStatus(
+                AdbLinkState.PAIRED, "مقرون — الاتصال شغّال ✓", stored, 0, "$host:$stored", true
+            )
+            _status.value = status
+            return@withContext status
+        }
+        val lan = hasLanNetwork(context)
+        var resolved = resolveConnectPort(context, allowDiscovery = lan)
+        if (resolved <= 0 || !probe(context, host, resolved)) {
+            if (lan && tryReEnableWirelessDebugging(context)) {
+                resolved = resolveConnectPort(context, allowDiscovery = true)
+            }
+            if (resolved > 0 && !probe(context, host, resolved)) {
+                resolved = 0
+            }
+        }
+        val status = if (resolved > 0) {
+            p.edit().putInt(KEY_CONNECT_PORT, resolved).putString(KEY_HOST, host).apply()
+            recordError(context, "connect port refreshed to $resolved")
+            AdbStatus(
+                AdbLinkState.PAIRED, "مقرون — الاتصال شغّال ✓ (المنفذ اتجدد: $resolved)",
+                resolved, 0, "$host:$resolved", true
+            )
+        } else {
+            AdbStatus(
+                AdbLinkState.PAIRED,
+                if (lan) {
+                    "مقرون، بس الاتصال واقف دلوقتي. افتح «تصحيح الأخطاء اللاسلكي» في الإعدادات واقفلها وافتحها، واضغط «حدّث الاتصال»."
+                } else {
+                    "مقرون، بس مفيش واي فاي فالتصحيح اللاسلكي مقفول. شغّل الواي فاي واضغط «حدّث الاتصال»."
+                },
+                stored, 0, "", false
+            )
+        }
+        _status.value = status
+        status
     }
 
     /**
@@ -139,12 +291,6 @@ object AdbBridge {
                 pairingPort
             )
         }
-        val resolvedConnectPort = when {
-            connectPort > 0 -> connectPort
-            else -> AdbPortDiscovery.findConnectService(context)?.port
-                ?: systemConnectPort(context).takeIf { it > 0 }
-                ?: prefs(context).getInt(KEY_CONNECT_PORT, 0)
-        }
         val pairingPortFinal = resolvedPairingPort
         val result = try {
             withTimeoutOrNull(PAIR_TIMEOUT_MS) {
@@ -155,30 +301,52 @@ object AdbBridge {
         } catch (t: Throwable) {
             Result.failure<Any>(t)
         }
-        val status = if (result.isSuccess) {
-            prefs(context).edit()
-                .putBoolean(KEY_PAIRED, true)
-                .putInt(KEY_CONNECT_PORT, resolvedConnectPort)
-                .putString(KEY_HOST, target)
-                .apply()
-            val ping = shell(context, "echo aman-ok")
-            val detail = if (ping.isSuccess && ping.getOrNull()?.contains("aman-ok") == true) {
-                "تم الإقران والاتصال ✓"
-            } else {
-                val whyPing = ping.exceptionOrNull()?.message ?: "بدون رد"
-                recordError(context, "paired but shell failed on port $resolvedConnectPort: $whyPing")
-                "تم الإقران، بس مش قادر أفتح جلسة على منفذ الاتصال ($resolvedConnectPort). افتح شاشة «تصحيح الأخطاء اللاسلكي» الرئيسية واكتب المنفذ اللي فيها في «متقدم»."
-            }
-            AdbStatus(AdbLinkState.PAIRED, detail, resolvedConnectPort, pairingPortFinal, "$target:$pairingPortFinal")
-        } else {
+        if (result.isFailure) {
             val error = result.exceptionOrNull()
             val why = buildString {
                 error?.javaClass?.simpleName?.let { append(it).append(": ") }
                 append(error?.message?.takeIf { it.isNotBlank() } ?: "فشل الإقران")
             }
-            recordError(context, "pair pairingPort=$pairingPortFinal connectPort=$resolvedConnectPort -> $why")
-            AdbStatus(AdbLinkState.ERROR, why, resolvedConnectPort, pairingPortFinal, "$target:$pairingPortFinal")
+            recordError(context, "pair pairingPort=$pairingPortFinal connectPort=$connectPort -> $why")
+            val status = AdbStatus(
+                AdbLinkState.ERROR, why, connectPort, pairingPortFinal, "$target:$pairingPortFinal"
+            )
+            _status.value = status
+            return@withContext status
         }
+        // Paired. adbd restarts right after pairing, so the connect port is read again a few
+        // times instead of trusting whatever the screen showed a moment ago.
+        prefs(context).edit()
+            .putBoolean(KEY_PAIRED, true)
+            .putString(KEY_HOST, target)
+            .apply()
+        var resolvedConnect = connectPort.takeIf { it > 0 } ?: 0
+        var connected = resolvedConnect > 0 && probe(context, target, resolvedConnect)
+        var attempt = 0
+        while (!connected && attempt < 5) {
+            if (attempt > 0) delay(900)
+            val found = resolveConnectPort(context, allowDiscovery = true)
+            if (found > 0) {
+                resolvedConnect = found
+                connected = probe(context, target, found)
+            }
+            attempt++
+        }
+        if (resolvedConnect > 0) {
+            prefs(context).edit().putInt(KEY_CONNECT_PORT, resolvedConnect).apply()
+        }
+        val detail = if (connected) {
+            "تم الإقران والاتصال ✓"
+        } else {
+            "تم الإقران، بس الاتصال لسه واقف — شغّل الواي فاي واضغط «حدّث الاتصال» هنا، والأمان هيلقط لوحده."
+        }
+        if (!connected) {
+            recordError(context, "paired but no shell on connectPort=$resolvedConnect")
+        }
+        val status = AdbStatus(
+            AdbLinkState.PAIRED, detail, resolvedConnect, pairingPortFinal,
+            "$target:$pairingPortFinal", connected
+        )
         _status.value = status
         status
     }
@@ -204,28 +372,43 @@ object AdbBridge {
         )
     }
 
-    /** Runs one shell command on the paired device. Returns stdout or the failure reason. */
+    /**
+     * Runs one shell command on the paired device. Returns stdout or the failure reason.
+     *
+     * The saved connect port is tried first; if that fails the port is looked up on the
+     * device and the command is retried once, because adbd's port changes with every
+     * network change while the pairing stays valid.
+     */
     suspend fun shell(context: Context, command: String): Result<String> =
         withContext(Dispatchers.IO) {
-            val port = prefs(context).getInt(KEY_CONNECT_PORT, 0)
-            val host = prefs(context).getString(KEY_HOST, HOST) ?: HOST
-            if (port <= 0) return@withContext Result.failure(IllegalStateException("الجهاز مش مقرون"))
-            try {
-                AdbClient.connectTls(host, port, keyProvider(context)).use { client ->
-                    val result = client.shell(command)
-                    if (result.isSuccess) {
-                        Result.success(result.stdoutText)
-                    } else {
-                        Result.failure(
-                            IllegalStateException(
-                                result.stderrText.ifBlank { "exit ${result.exitCode}" }
-                            )
-                        )
-                    }
-                }
-            } catch (t: Throwable) {
-                Result.failure(t)
+            val p = prefs(context)
+            val host = p.getString(KEY_HOST, HOST) ?: HOST
+            var port = p.getInt(KEY_CONNECT_PORT, 0)
+            var firstFailure: Result<String>? = null
+            if (port > 0) {
+                val first = shellOnce(host, port, command)
+                if (first.isSuccess) return@withContext first
+                firstFailure = first
             }
+            if (!p.getBoolean(KEY_PAIRED, false) && port <= 0) {
+                return@withContext Result.failure(IllegalStateException("الجهاز مش مقرون"))
+            }
+            val refreshed = resolveConnectPort(context, allowDiscovery = hasLanNetwork(context))
+            if (refreshed > 0 && refreshed != port) {
+                val retry = shellOnce(host, refreshed, command)
+                if (retry.isSuccess) {
+                    p.edit().putInt(KEY_CONNECT_PORT, refreshed).putString(KEY_HOST, host).apply()
+                    return@withContext retry
+                }
+                firstFailure = retry
+            }
+            val reason = firstFailure?.exceptionOrNull()?.message.orEmpty()
+            Result.failure(
+                IllegalStateException(
+                    if (reason.isBlank()) "الجهاز مش مقرون"
+                    else "الاتصال بالإقران واقف ($reason) — اضغط «حدّث الاتصال» في شاشة الإقران"
+                )
+            )
         }
 
     /**

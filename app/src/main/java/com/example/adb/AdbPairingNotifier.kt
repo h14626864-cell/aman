@@ -108,7 +108,7 @@ object AdbPairingNotifier {
     fun finish(context: Context, status: AdbStatus) {
         channel(context)
         val title = when (status.state) {
-            AdbLinkState.PAIRED -> "تم الإقران ✓"
+            AdbLinkState.PAIRED -> if (status.reachable) "تم الإقران ✓" else "تم الإقران — الاتصال واقف"
             AdbLinkState.ERROR -> "فشل الإقران"
             AdbLinkState.NOT_PAIRED -> "الإقران اتوقف"
         }

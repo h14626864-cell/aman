@@ -39,12 +39,21 @@ jobs:
       - name: Publish release asset
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0
-          name: Aman v0.1.0 (debug)
+          tag_name: v0.2.0
+          name: Aman v0.2.0 (debug)
           body: |
-            Debug build of the Aman app with the current fixes:
-            contacts permission asked inside the contacts tab, no prompts at launch,
-            overlay permission asked only when a call is placed.
+            Debug build. What changed in this build:
+            - Pairing no longer claims "paired" when the ADB link is down. The pairing
+              screen now checks a real shell round-trip and says either
+              "مقرون — الاتصال شغّال" or "مقرون — الاتصال واقف" with a refresh button.
+            - The connect port is re-read from the phone (mDNS / adb_wifi_port) whenever it
+              changes, which is what happens every time Wi-Fi or the network is toggled.
+              That is why the app said "paired" and the call said "not paired".
+            - With Wi-Fi up, the call downlink is captured directly (no speakerphone);
+              without Wi-Fi the microphone route runs on speaker instead of waiting for a
+              connection that cannot exist, and it no longer reports the audio as unclear.
+            - If the direct route dies mid-call, the microphone takes over for the rest of
+              the call.
           files: app/build/outputs/apk/debug/app-debug.apk
           prerelease: true
           fail_on_unmatched_files: true

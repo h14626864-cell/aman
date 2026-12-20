@@ -283,6 +283,12 @@ fun AmanApp(
                             if (last.isNotBlank() && adbMessage.isBlank()) {
                                 adbMessage = "آخر محاولة: " + last.substringAfter(' ')
                             }
+                            // The stored flag is not proof: check the link as soon as the screen opens.
+                            try {
+                                val checked = com.example.adb.AdbBridge.ensureConnected(context)
+                                if (checked.detail.isNotBlank()) adbMessage = checked.detail
+                            } catch (_: Throwable) {
+                            }
                         }
                         AdbPairingScreen(
                             status = adbStatus,
@@ -306,6 +312,19 @@ fun AmanApp(
                                     } finally {
                                         adbBusy = false
                                     }
+                                }
+                            },
+                            onVerify = {
+                                adbScope.launch {
+                                    adbBusy = true
+                                    val checked = try {
+                                        com.example.adb.AdbBridge.ensureConnected(context)
+                                    } catch (t: Throwable) {
+                                        null
+                                    }
+                                    adbMessage = checked?.detail?.ifBlank { "تم التحقق" }
+                                        ?: "تعذر التحقق من الاتصال"
+                                    adbBusy = false
                                 }
                             },
                             onGrant = {

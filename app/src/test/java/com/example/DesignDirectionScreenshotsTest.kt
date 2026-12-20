@@ -239,6 +239,7 @@ class DesignDirectionScreenshotsTest {
                         message = "",
                         onPair = { _, _, _, _ -> },
                         onGrant = {},
+                    onVerify = {},
                         onBack = {}
                     )
                 }

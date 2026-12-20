@@ -49,6 +49,7 @@ class PairingFlowTest {
                     message = "",
                     onPair = { _, _, _, _ -> },
                     onGrant = {},
+                    onVerify = {},
                     onBack = {}
                 )
             }
@@ -73,6 +74,7 @@ class PairingFlowTest {
                     message = "",
                     onPair = { _, _, _, _ -> },
                     onGrant = {},
+                    onVerify = {},
                     onBack = {}
                 )
             }

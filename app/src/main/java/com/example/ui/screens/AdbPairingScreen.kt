@@ -71,6 +71,7 @@ fun AdbPairingScreen(
     message: String,
     onPair: (host: String, pairingPort: Int, connectPort: Int, code: String) -> Unit,
     onGrant: () -> Unit,
+    onVerify: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -112,10 +113,12 @@ fun AdbPairingScreen(
     }
 
     val paired = status.state == AdbLinkState.PAIRED
-    val accent = when (status.state) {
-        AdbLinkState.PAIRED -> glass.safe
-        AdbLinkState.ERROR -> glass.danger
-        AdbLinkState.NOT_PAIRED -> tokens.inkMuted
+    // "Paired" is only worth the green colour when a shell round-trip actually answered.
+    val accent = when {
+        status.state == AdbLinkState.PAIRED && status.reachable -> glass.safe
+        status.state == AdbLinkState.PAIRED -> glass.danger
+        status.state == AdbLinkState.ERROR -> glass.danger
+        else -> tokens.inkMuted
     }
 
     val notifPermission = rememberLauncherForActivityResult(
@@ -249,6 +252,15 @@ fun AdbPairingScreen(
         }
 
         if (paired) {
+            TextButton(onClick = onVerify, modifier = Modifier.testTag("adb_verify_button")) {
+                Text(
+                    text = tr(lang, "حدّث الاتصال وجرّبه دلوقتي", "Refresh and test the connection now"),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+
+        if (paired) {
             TextButton(onClick = onGrant, modifier = Modifier.testTag("adb_grant_button")) {
                 Text(
                     text = tr(lang, "منح أمان صلاحية تشغيل التصحيح بعد الريستارت", "Let Aman re-enable debugging after a reboot"),
@@ -261,7 +273,11 @@ fun AdbPairingScreen(
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = when (status.state) {
-                        AdbLinkState.PAIRED -> tr(lang, "مقرون ✓", "Paired ✓")
+                        AdbLinkState.PAIRED -> if (status.reachable) {
+                            tr(lang, "مقرون — الاتصال شغّال ✓", "Paired — connection is up ✓")
+                        } else {
+                            tr(lang, "مقرون — الاتصال واقف", "Paired — connection is down")
+                        }
                         AdbLinkState.ERROR -> tr(lang, "فشل الإقران", "Pairing failed")
                         AdbLinkState.NOT_PAIRED -> tr(lang, "غير مقرون", "Not paired")
                     },
@@ -280,7 +296,7 @@ fun AdbPairingScreen(
                 if (status.endpoint.isNotBlank() || status.detail.isNotBlank()) {
                     SelectionContainer {
                         Text(
-                            text = "log: endpoint=${status.endpoint.ifBlank { "-" }} state=${status.state} detail=${status.detail}",
+                            text = "log: endpoint=${status.endpoint.ifBlank { "-" }} state=${status.state} reachable=${status.reachable} detail=${status.detail}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
                             color = glass.subtleText,
                             modifier = Modifier.testTag("adb_pairing_log_line")

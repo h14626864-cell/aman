@@ -95,6 +95,7 @@ class CallProtectionService : Service() {
     private var notificationObserverJob: Job? = null
     private var openedRecorder: OpenedAudioRecorder? = null
     private var farEndStream: com.example.capture.FarEndStream? = null
+    private var micFallbackDone = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -118,8 +119,8 @@ class CallProtectionService : Service() {
                 createNotificationChannel()
                 val notification = buildNotification(
                     title = "أمان يحمي مكالمتك الآن",
-                    body = if (contact.isNotBlank()) "تحليل صوتي مباشر — مكبر الصوت مفعّل — $contact"
-                    else "تحليل صوتي مباشر — مكبر الصوت مفعّل"
+                    body = if (contact.isNotBlank()) "تحليل صوتي مباشر — $contact"
+                    else "تحليل صوتي مباشر"
                 )
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -147,13 +148,17 @@ class CallProtectionService : Service() {
         return pipeline
     }
 
-    private fun startContinuousChunkCapture() {
+    /**
+     * [forceMic] is used when a direct stream dies mid-call: the call must keep being
+     * analysed, so the microphone route takes over without retrying the dead one.
+     */
+    private fun startContinuousChunkCapture(forceMic: Boolean = false) {
         captureJob?.cancel()
         captureJob = serviceScope.launch {
             val pipeline = resolvePipeline()
             // Preferred path 1: root. su + app_process recorder streams the call downlink
             // straight into the app, with no second app installed and no speakerphone.
-            val rootStream = try {
+            val rootStream = if (forceMic) null else try {
                 com.example.capture.RootFarEndCapture.open(applicationContext)
             } catch (t: Throwable) {
                 Log.w(TAG, "Root far-end capture unavailable", t)
@@ -166,11 +171,21 @@ class CallProtectionService : Service() {
             }
             // Preferred path 2: Aman's own ADB session (no root, no helper app). The shell
             // uid holds the call-capture permissions; the helper is started by us.
-            val shellStream = try {
-                com.example.capture.ShellFarEndCapture.open(applicationContext)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Shell far-end capture unavailable", t)
+            //
+            // This route lives on Wireless debugging, which only exists while Wi-Fi is up, so
+            // without a LAN there is nothing to try: skip straight to speaker + microphone
+            // instead of making the user wait for a connection that cannot happen.
+            val lan = com.example.adb.hasLanNetwork(this@CallProtectionService)
+            val shellStream = if (!lan || forceMic) {
+                Log.i(TAG, "No Wi-Fi/Ethernet: skipping the direct ADB route")
                 null
+            } else {
+                try {
+                    com.example.capture.ShellFarEndCapture.open(applicationContext)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Shell far-end capture unavailable", t)
+                    null
+                }
             }
             if (shellStream != null) {
                 farEndStream = shellStream
@@ -192,9 +207,20 @@ class CallProtectionService : Service() {
             }
             openedRecorder = recorder
             pipeline.updateAudioSourceLabel(recorder.sourceLabel)
+            // Say which route is running, not that something is missing: on this route the
+            // microphone is the intended source and it hears the call clearly through the
+            // speaker, so there is nothing for the user to fix.
             pipeline.reportCaptureProblem(
-                "أمان بيسمع من المايك دلوقتي لأن صوت المكالمة مش متاح: المسار المباشر محتاج إقران الجهاز مع أمان (أو روت)",
-                "Aman is listening through the microphone because call audio is not available: the direct route needs the device paired with Aman (or root)"
+                if (lan) {
+                    "المسار المباشر مش شغّال دلوقتي، فالتطبيق بيحلل من المايك — خلي المكالمة على السبيكر. لتشغيل المسار المباشر: شاشة الإقران ← «حدّث الاتصال»."
+                } else {
+                    "مفيش نت/واي فاي، فالتطبيق بيحلل من المايك — خلي المكالمة على السبيكر."
+                },
+                if (lan) {
+                    "The direct route is not available right now, so Aman is analysing the microphone: keep the call on speaker. To restore the direct route: pairing screen, then Refresh connection."
+                } else {
+                    "No network, so Aman is analysing the microphone: keep the call on speaker."
+                }
             )
 
             val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -340,6 +366,7 @@ class CallProtectionService : Service() {
         pipeline.updateSpeakerState(true)
         var silentFrames = 0
         var warnedNoAudio = false
+        var handedToEarpiece = false
         val chunkSamples = MicCaptureController.SAMPLE_RATE * CHUNK_SECONDS
         val chunkBuffer = ShortArray(chunkSamples)
         val frameBytes = ByteArray(1600 * 2)
@@ -355,9 +382,10 @@ class CallProtectionService : Service() {
                         if (n < 0) {
                             if (captureJob?.isActive == true) {
                                 pipeline.reportCaptureProblem(
-                                    "انقطع التقاط صوت الطرف الآخر — التحليل اتوقف",
-                                    "Far-end capture stopped - analysis stopped"
+                                    "انقطع المسار المباشر — أمان بيرجع يحلل من المايك على السبيكر",
+                                    "The direct route stopped - Aman falls back to the microphone on speaker"
                                 )
+                                fallBackToMicrophone()
                             }
                             return@withContext
                         }
@@ -384,6 +412,11 @@ class CallProtectionService : Service() {
                     }
                     val rms = sqrt(sumSq / 1600).toFloat()
                     pipeline.pushLiveAmplitude((rms * 4.8f).coerceIn(0.06f, 1f))
+                    if (rms >= 0.004f && !handedToEarpiece) {
+                        // The downlink is arriving, so the speakerphone is no longer needed.
+                        handedToEarpiece = true
+                        TelecomCallBridge.useDirectRouteWithoutSpeaker()
+                    }
                     if (rms < 0.004f) silentFrames++ else silentFrames = 0
                     if (!warnedNoAudio && silentFrames >= 100) {
                         warnedNoAudio = true
@@ -398,16 +431,35 @@ class CallProtectionService : Service() {
             Log.w(TAG, "Far-end capture ended: ${t.message}")
             if (captureJob?.isActive == true) {
                 pipeline.reportCaptureProblem(
-                    "تعذر التقاط صوت الطرف الآخر: ${t.message ?: "خطأ غير معروف"}",
-                    "Far-end capture failed: ${t.message ?: "unknown error"}"
+                    "انقطع المسار المباشر — أمان بيرجع يحلل من المايك على السبيكر",
+                    "The direct route stopped - Aman falls back to the microphone on speaker"
                 )
+                fallBackToMicrophone()
             }
         } finally {
             stream.close()
         }
     }
 
+    /**
+     * A dead direct stream must not end the protection: the microphone route takes over for
+     * the rest of the call, once.
+     */
+    private fun fallBackToMicrophone() {
+        if (micFallbackDone) return
+        micFallbackDone = true
+        TelecomCallBridge.clearDirectRoute()
+        TelecomCallBridge.forceAnalysisAudio()
+        serviceScope.launch {
+            // Let the dead stream's own coroutine finish before the microphone job starts.
+            delay(500)
+            startContinuousChunkCapture(forceMic = true)
+        }
+    }
+
     private fun stopCaptureAndSelf() {
+        TelecomCallBridge.clearDirectRoute()
+        micFallbackDone = false
         captureJob?.cancel()
         notificationObserverJob?.cancel()
         openedRecorder?.releaseSafely()

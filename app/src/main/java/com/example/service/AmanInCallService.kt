@@ -409,8 +409,25 @@ object TelecomCallBridge {
         }
     }
 
+    @Volatile
+    private var directRouteActive = false
+
+    /**
+     * The direct capture route reads the call downlink itself, so the call belongs on the
+     * earpiece: no speakerphone, and nothing for the user to switch on.
+     */
+    fun useDirectRouteWithoutSpeaker() {
+        directRouteActive = true
+        setAudioRoute(CallAudioState.ROUTE_EARPIECE)
+    }
+
+    fun clearDirectRoute() {
+        directRouteActive = false
+    }
+
     /** Re-requests the speaker only if the real audio route (not our cached state) is not speaker. */
     fun ensureSpeakerRoute() {
+        if (directRouteActive) return
         val svc = activeService ?: return
         val route = try {
             @Suppress("DEPRECATION")
@@ -429,6 +446,7 @@ object TelecomCallBridge {
 
     /** The analyzer listens to the handset mic, so the far-end caller must use speakerphone. */
     fun forceAnalysisAudio() {
+        if (directRouteActive) return
         try {
             activeService?.setAudioRoute(CallAudioState.ROUTE_SPEAKER)
             val audioManager = activeService?.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
