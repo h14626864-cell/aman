@@ -31,7 +31,14 @@ jobs:
           gradle :app:assembleDebug --no-daemon --stacktrace \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Pkotlin.compiler.execution.strategy=daemon \
-            -Porg.gradle.workers.max=2 2>&1 | tail -60
+            -Porg.gradle.workers.max=2 2>&1 | tee build.log | tail -60
+      - name: Compiler diagnostics
+        if: always()
+        run: |
+          echo '### Kotlin diagnostics' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          grep -E "^(e|w): " build.log | head -40 >> $GITHUB_STEP_SUMMARY || echo 'no e:/w: lines' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
       - name: Fingerprint
         run: |
           ls -l app/build/outputs/apk/debug/app-debug.apk
