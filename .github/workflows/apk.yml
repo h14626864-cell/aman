@@ -25,10 +25,13 @@ jobs:
         run: |
           keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
       - name: Build debug APK
+        env:
+          AMAN_KEY: ${{ secrets.AMAN_GEMINI_KEY }}
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           set -o pipefail
           gradle :app:assembleDebug --no-daemon --stacktrace \
+            -Paman.geminiKey="$AMAN_KEY" \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
             -Pkotlin.compiler.execution.strategy=daemon \
             -Porg.gradle.workers.max=2 2>&1 | tee build.log | tail -60
@@ -46,18 +49,28 @@ jobs:
       - name: Publish release asset
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.0
-          name: Aman v0.3.0 (debug)
+          tag_name: v0.3.1
+          name: Aman v0.3.1 (debug)
           body: |
-            Debug build. New in this build: live call-context analysis.
-            - The call audio (direct downlink, or speaker + microphone) is transcribed on the
-              device by an Arabic recogniser. Nothing is uploaded for this part.
-            - Watched words (فيزا، بنك، تحويل، OTP ... editable in Settings) fire an instant
-              alert: banner, vibration and a notification the moment the word is said.
-            - Optional AI read: paste your own Gemini API key and the transcript (text only,
-              never audio) is sent to Google for a scam assessment.
-            - The ~100 MB Arabic speech model downloads once from Settings, then works offline.
-            Also includes the pairing-link fix from v0.2.0.
+            Debug build for Hamza.
+
+            ⚠️ النسخة دي فيها مفتاح Gemini شخصي متسجل جوه التطبيق عشان يشتغل من غير أي إعداد.
+            لو المفتاح اتساء استخدامه أو اتشارك، هيتم تغييره وفصل النسخة دي.
+
+            This build contains a personal Gemini API key so the AI read works with no setup.
+            If the key is misused or shared, it will be rotated.
+
+            New in this build:
+            - Live call-context analysis: the call audio is transcribed on the device, and the
+              moment a watched word (فيزا، بنك، تحويل، OTP ...) is said you get an instant alert:
+              banner, vibration and a notification.
+            - Optional AI read of the transcript with Gemini (on by default here because the key
+              is baked in). Text only, never audio.
+            - The Arabic speech model is a one-tap download in Settings (~100 MB, once, then it
+              works offline).
+            - Fixed: the AI call used gemini-2.0-flash, which Google has retired (404). It now
+              follows the current Flash model with fallbacks.
+            - Includes the pairing-link fix from v0.2.0.
           files: app/build/outputs/apk/debug/app-debug.apk
           prerelease: true
           fail_on_unmatched_files: true
