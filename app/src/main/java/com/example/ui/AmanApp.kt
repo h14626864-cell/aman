@@ -108,6 +108,7 @@ fun AmanApp(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val speechModelReady by viewModel.speechModelReady.collectAsStateWithLifecycle()
     val speechModelProgress by viewModel.speechModelProgress.collectAsStateWithLifecycle()
+    val speechModelError by viewModel.speechModelError.collectAsStateWithLifecycle()
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
     val testLabClips by viewModel.testLabClips.collectAsStateWithLifecycle()
@@ -491,6 +492,7 @@ fun AmanApp(
                                     onSetGeminiApiKey = { viewModel.setGeminiApiKey(it) },
                                     speechModelReady = speechModelReady,
                                     speechModelProgress = speechModelProgress,
+                                    speechModelError = speechModelError,
                                     onDownloadSpeechModel = { viewModel.downloadSpeechModel() },
                                     onOpenMicTest = { overlayScreen = OverlayScreen.MIC_TEST },
                                     onOpenDemoMode = { overlayScreen = OverlayScreen.DEMO_MODE },

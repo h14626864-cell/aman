@@ -15,7 +15,15 @@ import okhttp3.Request
  * Nothing else leaves the phone: recognition itself runs locally.
  */
 object SpeechModelStore {
-    private const val URL = "https://alphacephei.com/vosk/models/vosk-model-small-ar-0.3.zip"
+    /**
+     * The model is served from the app's own GitHub release first: that host is reachable from
+     * networks where alphacephei.com is slow or blocked, and it is the same host the APK came
+     * from. The upstream URL stays as a fallback.
+     */
+    private val SOURCES = listOf(
+        "https://github.com/h14626864-cell/aman/releases/download/model-ar-v1/vosk-model-ar.zip",
+        "https://alphacephei.com/vosk/models/vosk-model-small-ar-0.3.zip"
+    )
     private const val FOLDER = "vosk-ar"
 
     fun modelDir(context: Context): File = File(context.filesDir, FOLDER)
@@ -75,31 +83,52 @@ object SpeechModelStore {
         try {
             val target = modelDir(context)
             val temp = File(context.cacheDir, "vosk-model.zip")
-            val client = OkHttpClient.Builder().build()
-            val request = Request.Builder().url(URL).build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        IllegalStateException("التحميل فشل: HTTP ${response.code}")
-                    )
-                }
-                val body = response.body ?: return@withContext Result.failure(
-                    IllegalStateException("التحميل فشل: مفيش بيانات")
-                )
-                val total = body.contentLength()
-                body.byteStream().use { input ->
-                    FileOutputStream(temp).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var written = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            written += read
-                            if (total > 0) onProgress((written.toFloat() / total).coerceIn(0f, 1f))
+            val client = OkHttpClient.Builder()
+                .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            var lastError = "التحميل فشل"
+            var downloaded = false
+            for (source in SOURCES) {
+                if (downloaded) break
+                try {
+                    val request = Request.Builder().url(source).build()
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            lastError = "التحميل فشل: HTTP ${response.code}"
+                            return@use
+                        }
+                        val body = response.body ?: run {
+                            lastError = "التحميل فشل: مفيش بيانات"
+                            return@use
+                        }
+                        val total = body.contentLength()
+                        body.byteStream().use { input ->
+                            FileOutputStream(temp).use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                var written = 0L
+                                while (true) {
+                                    val read = input.read(buffer)
+                                    if (read <= 0) break
+                                    output.write(buffer, 0, read)
+                                    written += read
+                                    if (total > 0) {
+                                        onProgress((written.toFloat() / total).coerceIn(0f, 1f))
+                                    }
+                                }
+                                downloaded = written > 1_000_000L
+                                if (!downloaded) lastError = "التحميل ناقص — جرّب تاني"
+                            }
                         }
                     }
+                } catch (t: Throwable) {
+                    lastError = "${t.javaClass.simpleName}: ${t.message ?: "مش قادر أوصل للسيرفر"}"
+                    onProgress(0f)
                 }
+            }
+            if (!downloaded) {
+                temp.delete()
+                return@withContext Result.failure(IllegalStateException(lastError))
             }
             onProgress(-1f)
             target.deleteRecursively()

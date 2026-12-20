@@ -153,6 +153,9 @@ class AmanViewModel(application: Application) : AndroidViewModel(application) {
     private val _speechModelProgress = MutableStateFlow(-1f)
     val speechModelProgress: StateFlow<Float> = _speechModelProgress.asStateFlow()
 
+    private val _speechModelError = MutableStateFlow<String?>(null)
+    val speechModelError: StateFlow<String?> = _speechModelError.asStateFlow()
+
     private val _isDefaultDialer = MutableStateFlow(checkIsDefaultDialer())
     val isDefaultDialer: StateFlow<Boolean> = _isDefaultDialer.asStateFlow()
 
@@ -1290,12 +1293,14 @@ class AmanViewModel(application: Application) : AndroidViewModel(application) {
     /** One-time download of the on-device Arabic speech model used by the keyword watcher. */
     fun downloadSpeechModel() = viewModelScope.launch {
         if (_speechModelProgress.value in 0f..1f) return@launch
+        _speechModelError.value = null
         _speechModelProgress.value = 0f
         val result = com.example.speech.SpeechModelStore.install(appContext) { progress ->
             _speechModelProgress.value = if (progress < 0f) 2f else progress
         }
         _speechModelProgress.value = -1f
         _speechModelReady.value = result.isSuccess
+        _speechModelError.value = result.exceptionOrNull()?.message
     }
 
     fun deleteCallRecord(id: Long) = viewModelScope.launch {

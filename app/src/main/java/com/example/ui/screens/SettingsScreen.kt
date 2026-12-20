@@ -88,6 +88,7 @@ fun SettingsScreen(
     onSetGeminiApiKey: (String) -> Unit = {},
     speechModelReady: Boolean = false,
     speechModelProgress: Float = -1f,
+    speechModelError: String? = null,
     onDownloadSpeechModel: () -> Unit = {},
     onOpenMicTest: () -> Unit,
     onOpenDemoMode: () -> Unit,
@@ -460,6 +461,17 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = glass.subtleText
                         )
+                        if (!speechModelError.isNullOrBlank()) {
+                            Text(
+                                text = tr(
+                                    lang,
+                                    "التحميل ما نجحش: $speechModelError",
+                                    "Download failed: $speechModelError"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                         TextButton(
                             onClick = onDownloadSpeechModel,
                             modifier = Modifier.testTag("speech_model_download")

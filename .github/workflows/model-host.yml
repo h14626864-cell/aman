@@ -1,0 +1,33 @@
+name: Host the Arabic speech model
+
+# Publishes the ~100 MB model once as a release asset, so the app downloads it from GitHub
+# (the same host the APK comes from) instead of relying on the upstream site.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ model-host ]
+
+permissions:
+  contents: write
+
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the model
+        run: |
+          curl -sSL -o vosk-model-ar.zip https://alphacephei.com/vosk/models/vosk-model-small-ar-0.3.zip
+          ls -lh vosk-model-ar.zip
+          sha256sum vosk-model-ar.zip | tee model.sha256
+      - name: Publish it as a release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: model-ar-v1
+          name: Arabic speech model (vosk small ar)
+          body: |
+            On-device Arabic speech model used by Aman's live keyword alerts.
+            Downloaded once by the app; after that it works offline.
+            License: Apache-2.0 (vosk-model-small-ar-0.3).
+          files: vosk-model-ar.zip
+          fail_on_unmatched_files: true
