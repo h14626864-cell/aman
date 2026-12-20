@@ -1,0 +1,55 @@
+name: APK build
+
+# Builds the debug APK and publishes a direct download link for handing a build to a tester.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ apk-build ]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+      - name: Debug keystore
+        run: |
+          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+      - name: Build debug APK
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            -Pkotlin.compiler.execution.strategy=daemon \
+            -Porg.gradle.workers.max=2 2>&1 | tail -60
+      - name: Fingerprint
+        run: |
+          ls -l app/build/outputs/apk/debug/app-debug.apk
+          md5sum app/build/outputs/apk/debug/app-debug.apk | tee md5.txt
+      - name: Upload APK
+        run: |
+          curl -sS -F "file=@app/build/outputs/apk/debug/app-debug.apk" "$APK_HOST_A" | tee host-a.json || true
+          curl -sS -F "file=@app/build/outputs/apk/debug/app-debug.apk" "$APK_HOST_B" | tee host-b.txt || true
+        env:
+          APK_HOST_A: https://upload.gofile.io/uploadfile
+          APK_HOST_B: https://0x0.st
+      - name: Print links
+        run: |
+          echo "=== HOST A ==="; cat host-a.json || true
+          echo "=== HOST B ==="; cat host-b.txt || true
+          echo "=== MD5 ==="; cat md5.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aman-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
