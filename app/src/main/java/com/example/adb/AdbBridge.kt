@@ -139,7 +139,12 @@ object AdbBridge {
     }
 
     /** One shell round-trip against an explicit endpoint, with its own timeout. */
-    private suspend fun shellOnce(host: String, port: Int, command: String): Result<String> =
+    private suspend fun shellOnce(
+        context: Context,
+        host: String,
+        port: Int,
+        command: String
+    ): Result<String> =
         withContext(Dispatchers.IO) {
             if (port <= 0) return@withContext Result.failure(IllegalStateException("منفذ غير صالح"))
             try {
@@ -163,7 +168,7 @@ object AdbBridge {
         }
 
     private suspend fun probe(context: Context, host: String, port: Int): Boolean =
-        port > 0 && shellOnce(host, port, PROBE_COMMAND).getOrNull()?.contains("aman-ok") == true
+        port > 0 && shellOnce(context, host, port, PROBE_COMMAND).getOrNull()?.contains("aman-ok") == true
 
     /**
      * The connect port as the device currently has it. adbd's port changes on every restart,
@@ -386,7 +391,7 @@ object AdbBridge {
             var port = p.getInt(KEY_CONNECT_PORT, 0)
             var firstFailure: Result<String>? = null
             if (port > 0) {
-                val first = shellOnce(host, port, command)
+                val first = shellOnce(context, host, port, command)
                 if (first.isSuccess) return@withContext first
                 firstFailure = first
             }
@@ -395,7 +400,7 @@ object AdbBridge {
             }
             val refreshed = resolveConnectPort(context, allowDiscovery = hasLanNetwork(context))
             if (refreshed > 0 && refreshed != port) {
-                val retry = shellOnce(host, refreshed, command)
+                val retry = shellOnce(context, host, refreshed, command)
                 if (retry.isSuccess) {
                     p.edit().putInt(KEY_CONNECT_PORT, refreshed).putString(KEY_HOST, host).apply()
                     return@withContext retry
