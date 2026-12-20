@@ -49,8 +49,8 @@ jobs:
       - name: Publish release asset
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.1
-          name: Aman v0.3.1 (debug)
+          tag_name: v0.3.2
+          name: Aman v0.3.2 (debug)
           body: |
             Debug build for Hamza.
 
@@ -67,7 +67,9 @@ jobs:
             - Optional AI read of the transcript with Gemini (on by default here because the key
               is baked in). Text only, never audio.
             - The Arabic speech model is a one-tap download in Settings (~100 MB, once, then it
-              works offline).
+              works offline). Fixed: the download now comes from this repo's own release asset
+              (with the upstream site as a fallback), shows a percentage, and reports the real
+              reason if it fails instead of doing nothing.
             - Fixed: the AI call used gemini-2.0-flash, which Google has retired (404). It now
               follows the current Flash model with fallbacks.
             - Includes the pairing-link fix from v0.2.0.
