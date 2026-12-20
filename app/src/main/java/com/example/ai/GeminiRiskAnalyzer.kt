@@ -18,8 +18,14 @@ import org.json.JSONObject
  */
 object GeminiRiskAnalyzer {
     private const val TAG = "GeminiRiskAnalyzer"
-    private const val ENDPOINT =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
+    /**
+     * Gemini retires model ids over time (gemini-2.0-flash now answers 404). The "-latest"
+     * alias follows the current Flash model, and the fixed ids after it are fallbacks in case
+     * the alias is ever unavailable.
+     */
+    private val MODELS = listOf("gemini-flash-latest", "gemini-2.5-flash")
+    private fun endpoint(model: String) =
+        "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
 
     data class Verdict(val risk: String, val reason: String)
 
@@ -50,8 +56,10 @@ object GeminiRiskAnalyzer {
                 })
             }.toString()
 
+            var lastError: String = ""
+            for (model in MODELS) {
             val request = Request.Builder()
-                .url(ENDPOINT)
+                .url(endpoint(model))
                 .addHeader("x-goog-api-key", apiKey.trim())
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build()
@@ -60,10 +68,10 @@ object GeminiRiskAnalyzer {
                     val text = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
                         val short = text.take(200).replace('\n', ' ')
-                        Log.w(TAG, "HTTP ${response.code}: $short")
-                        return@withContext Result.failure(
-                            IllegalStateException("Gemini رفض الطلب (HTTP ${response.code})")
-                        )
+                        Log.w(TAG, "$model HTTP ${response.code}: $short")
+                        lastError = "Gemini رفض الطلب (HTTP ${response.code})"
+                        if (response.code == 404) return@use // try the next model id
+                        return@withContext Result.failure(IllegalStateException(lastError))
                     }
                     val payload = JSONObject(text)
                     val content = payload.optJSONArray("candidates")
@@ -77,7 +85,7 @@ object GeminiRiskAnalyzer {
                         return@withContext Result.failure(IllegalStateException("Gemini رجّع رد فاضي"))
                     }
                     val json = JSONObject(content)
-                    Result.success(
+                    return@withContext Result.success(
                         Verdict(
                             risk = json.optString("risk", "low").lowercase(),
                             reason = json.optString("reason", "")
@@ -85,8 +93,10 @@ object GeminiRiskAnalyzer {
                     )
                 }
             } catch (t: Throwable) {
-                Log.w(TAG, "analysis failed: ${t.javaClass.simpleName}: ${t.message}")
-                Result.failure(t)
+                Log.w(TAG, "analysis failed on $model: ${t.javaClass.simpleName}: ${t.message}")
+                lastError = t.message ?: "خطأ في الشبكة"
             }
+            }
+            Result.failure(IllegalStateException(lastError.ifBlank { "Gemini مش متاح دلوقتي" }))
         }
 }

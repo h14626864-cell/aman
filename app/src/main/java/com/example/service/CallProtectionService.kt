@@ -465,7 +465,9 @@ class CallProtectionService : Service() {
             AmanGraph.get(applicationContext).settingsRepo.settingsFlow.first()
         }.getOrNull() ?: return
         if (!settings.keywordWatchEnabled && !settings.aiContextAnalysisEnabled) return
-        if (!com.example.speech.SpeechModelStore.isReady(applicationContext)) {
+        val modelReady = com.example.speech.SpeechModelStore.isReady(applicationContext) ||
+            com.example.speech.SpeechModelStore.ensureInstalled(applicationContext)
+        if (!modelReady) {
             pipeline.reportCaptureProblem(
                 "تنبيه الكلمات محتاج موديل الكلام العربي — نزّله من الإعدادات مرة واحدة",
                 "Keyword alerts need the Arabic speech model - download it once from Settings"

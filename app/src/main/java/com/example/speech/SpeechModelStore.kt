@@ -25,6 +25,48 @@ object SpeechModelStore {
         return File(dir, "am/final.mdl").exists() && File(dir, "conf").isDirectory
     }
 
+    /**
+     * A build can carry the model inside the APK (assets/vosk-model-ar.zip) so the user never
+     * downloads anything. Unpacking takes a few seconds and happens once.
+     */
+    fun installFromAssets(context: Context): Boolean = try {
+        val stream = context.assets.open("vosk-model-ar.zip")
+        val target = modelDir(context)
+        target.deleteRecursively()
+        target.mkdirs()
+        stream.use { input ->
+            ZipInputStream(input.buffered()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val name = entry.name.substringAfter('/', missingDelimiterValue = "")
+                    if (name.isNotEmpty()) {
+                        val out = File(target, name)
+                        if (entry.isDirectory) out.mkdirs() else {
+                            out.parentFile?.mkdirs()
+                            FileOutputStream(out).use { zip.copyTo(it) }
+                        }
+                    }
+                    zip.closeEntry()
+                }
+            }
+        }
+        isReady(context)
+    } catch (_: Throwable) {
+        false
+    }
+
+    /** True when the model is ready, unpacking the bundled copy first if there is one. */
+    suspend fun ensureInstalled(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (isReady(context)) return@withContext true
+        val bundled = try {
+            context.assets.open("vosk-model-ar.zip").close()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+        if (bundled) installFromAssets(context) else false
+    }
+
     /** Downloads and unpacks the model. [onProgress] gets 0..1, or -1 while unpacking. */
     suspend fun install(
         context: Context,

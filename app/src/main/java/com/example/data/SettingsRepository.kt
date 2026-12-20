@@ -54,14 +54,18 @@ class SettingsRepository(private val context: Context) {
             micTestStatus = MicTestStatus.fromKey(prefs[Keys.MIC_TEST_STATUS]),
             firstRunBannerDismissed = prefs[Keys.FIRST_RUN_DISMISSED] ?: false,
             antiSpoofThreshold = parsedThr,
-            keywordWatchEnabled = prefs[Keys.KEYWORD_WATCH] ?: false,
+            keywordWatchEnabled = prefs[Keys.KEYWORD_WATCH]
+                ?: com.example.BuildConfig.GEMINI_API_KEY.isNotBlank(),
             keywords = prefs[Keys.KEYWORDS]
                 ?.split(',')
                 ?.map { it.trim() }
                 ?.filter { it.isNotBlank() }
                 ?: AmanSettings.DEFAULT_KEYWORDS,
-            aiContextAnalysisEnabled = prefs[Keys.AI_CONTEXT] ?: false,
-            geminiApiKey = prefs[Keys.GEMINI_KEY] ?: ""
+            aiContextAnalysisEnabled = prefs[Keys.AI_CONTEXT]
+                ?: com.example.BuildConfig.GEMINI_API_KEY.isNotBlank(),
+            geminiApiKey = prefs[Keys.GEMINI_KEY]
+                ?.takeIf { it.isNotBlank() }
+                ?: com.example.BuildConfig.GEMINI_API_KEY
         )
     }
 
