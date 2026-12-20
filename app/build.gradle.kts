@@ -19,8 +19,12 @@ android {
     val bakedGeminiKey = (project.findProperty("aman.geminiKey") as String?).orEmpty()
     buildConfigField("String", "GEMINI_API_KEY", "\"$bakedGeminiKey\"")
     ndk {
-      // The recogniser ships native libraries; phones are arm, so skip the emulator ABIs.
-      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+      // The recogniser ships native libraries; phones are arm, so skip the emulator ABIs
+      // unless a test build asks for them (-Paman.abis=arm64-v8a,x86_64).
+      val requested = (project.findProperty("aman.abis") as String?)
+        ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        ?: listOf("arm64-v8a", "armeabi-v7a")
+      abiFilters += requested
     }
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -103,6 +103,7 @@ enum class OverlayScreen { NONE, ACTIVE_CALL, ENROLLMENT, DEMO_MODE, MIC_TEST, T
 fun AmanApp(
     viewModel: AmanViewModel,
     initialOpenActiveCall: Boolean = false,
+    initialOpenPairing: Boolean = false,
     initialDialNumber: String? = null
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -138,7 +139,13 @@ fun AmanApp(
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.KEYPAD) }
     var overlayScreen by rememberSaveable {
-        mutableStateOf(if (initialOpenActiveCall) OverlayScreen.ACTIVE_CALL else OverlayScreen.NONE)
+        mutableStateOf(
+            when {
+                initialOpenActiveCall -> OverlayScreen.ACTIVE_CALL
+                initialOpenPairing -> OverlayScreen.ADB_PAIRING
+                else -> OverlayScreen.NONE
+            }
+        )
     }
 
     val context = LocalContext.current

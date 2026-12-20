@@ -1,14 +1,16 @@
-name: Emulator check
+name: Emulator self test
 
-# Runs Aman on a real Android system image (API 33, wireless debugging available) so the
-# pairing screen, the notification and the settings intent can be exercised without a phone.
-permissions:
-  contents: write
-
+# Runs the real APK on an Android emulator: launches the app, opens the pairing screen,
+# downloads the speech model, feeds a recorded Arabic clip through the on-device recogniser,
+# checks the keyword alert, and calls Gemini with the baked key. Screenshots and logcat are
+# uploaded as artifacts.
 on:
   workflow_dispatch:
   push:
-    branches: [ main, aman-pairing-fixes ]
+    branches: [ emulator-test ]
+
+permissions:
+  contents: write
 
 jobs:
   emulator:
@@ -22,74 +24,74 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-      - name: Show SDK
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          ls "$ANDROID_HOME" || true
       - name: Debug keystore
         run: |
           keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-      - name: Build debug APK
+      - name: Build debug APK for the emulator (arm + x86_64)
+        env:
+          AMAN_KEY: ${{ secrets.AMAN_GEMINI_KEY }}
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          gradle --version
           set -o pipefail
           gradle :app:assembleDebug --no-daemon --stacktrace \
+            -Paman.abis=arm64-v8a,x86_64 \
+            -Paman.geminiKey="$AMAN_KEY" \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
-            -Pkotlin.compiler.execution.strategy=daemon \
-            -Porg.gradle.workers.max=2 2>&1 | tail -80
+            -Porg.gradle.workers.max=2 2>&1 | tee build.log | tail -30
+      - name: Compiler diagnostics
+        if: always()
+        run: |
+          echo '### Kotlin diagnostics' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          grep -E "^(e|w): " build.log | head -40 >> $GITHUB_STEP_SUMMARY || echo 'no e:/w: lines' >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
-      - name: Run on emulator
-        uses: ReactiveCircus/android-emulator-runner@v2
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
           target: google_apis
           arch: x86_64
-          profile: pixel_7
           disable-animations: true
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
           script: |
-            adb shell wm size 1080x2400
-            adb shell wm density 420
+            set -x
+            mkdir -p shots
+            PKG=com.aistudio.amanvoice.qrmxkp
             adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm grant com.aistudio.amanvoice.qrmxkp android.permission.POST_NOTIFICATIONS || true
-            adb shell am start -n com.aistudio.amanvoice.qrmxkp/com.example.MainActivity
+            adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
+            adb shell pm grant $PKG android.permission.RECORD_AUDIO || true
+            adb logcat -c
+            adb shell am start -n $PKG/.MainActivity
             sleep 10
-            adb exec-out screencap -p > 01-launch.png
-            adb shell dumpsys activity activities | grep -i -m3 "mResumedActivity" || true
-            adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-            adb shell cat /sdcard/ui.xml > ui-before.xml 2>/dev/null || true
-            adb shell input touchscreen tap 660 2195 || true; sleep 2; adb shell input touchscreen tap 660 2246 || true
-            sleep 6
-            adb exec-out screencap -p > 02-contacts-tab.png
-            adb shell uiautomator dump /sdcard/ui2.xml >/dev/null 2>&1 || true
-            adb shell cat /sdcard/ui2.xml > ui.xml 2>/dev/null || true
-            adb shell settings put global development_settings_enabled 1
-            adb shell settings put global adb_wifi_enabled 1
-            sleep 5
-            adb exec-out screencap -p > 03-after-wireless.png
-            adb logcat -d | grep -i -E "aman|pairing|nsd|adb|permission" | tail -80 > logcat.txt || true
+            adb exec-out screencap -p > shots/01_app_opened.png
+            adb shell am start -n $PKG/.MainActivity --ez extra_open_pairing true
+            sleep 8
+            adb exec-out screencap -p > shots/02_pairing_screen.png
+            adb shell am force-stop $PKG
+            sleep 2
+            adb logcat -c
+            adb shell am start -n $PKG/.DebugSelfTestActivity
+            for i in $(seq 1 40); do
+              adb exec-out screencap -p > shots/03_selftest_running.png || true
+              if adb logcat -d -s AMANTEST | grep -q "DONE\|FAILED"; then break; fi
+              sleep 6
+            done
+            adb exec-out screencap -p > shots/04_selftest_result.png
+            adb logcat -d > shots/logcat.txt || true
+            adb logcat -d -s AMANTEST > shots/amantest.txt || true
+            adb shell "run-as $PKG ls files/vosk-ar 2>/dev/null || echo no-model-dir" > shots/model_dir.txt
+            adb shell "run-as $PKG ls files/vosk-ar/am 2>/dev/null | head -5" >> shots/model_dir.txt
+            adb logcat -d | grep -i "FATAL\|AndroidRuntime" > shots/crashes.txt || echo "no crashes" > shots/crashes.txt
+            cat shots/amantest.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-screenshots
-          path: |
-            *.png
-            logcat.txt
-            ui*.xml
-      - name: Publish screenshots to a branch
-        if: always()
-        run: |
-          git config user.email ci@aman.local
-          git config user.name "Aman CI"
-          git checkout -B ci-shots
-          ls -l *.png logcat.txt ui.xml ui-before.xml || true
-          git add -f *.png logcat.txt ui.xml ui-before.xml || true
-          git commit -m "CI screenshots run $GITHUB_RUN_ID" || echo "nothing to commit"
-          git push -f origin ci-shots
+          name: emulator-shots
+          path: shots/

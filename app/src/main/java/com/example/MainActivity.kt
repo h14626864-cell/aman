@@ -29,12 +29,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val initialOpenActiveCall = intent?.getBooleanExtra("extra_open_active_call", false) == true
+        // Lets a test run open the pairing screen directly: adb shell am start ... --ez extra_open_pairing true
+        val initialOpenPairing = intent?.getBooleanExtra("extra_open_pairing", false) == true
         val initialDialNumber = extractDialNumber(intent)
 
         setContent {
             AmanApp(
                 viewModel = viewModel,
                 initialOpenActiveCall = initialOpenActiveCall,
+                initialOpenPairing = initialOpenPairing,
                 initialDialNumber = initialDialNumber
             )
         }
