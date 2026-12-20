@@ -101,3 +101,17 @@ jobs:
         with:
           name: emulator-shots
           path: shots/
+      - name: Publish the screenshots to a branch
+        if: always()
+        run: |
+          mkdir -p /tmp/shots-repo
+          cd /tmp/shots-repo
+          git init -q
+          git config user.email ci@aman.local
+          git config user.name "Aman CI"
+          cp -f "$GITHUB_WORKSPACE"/shots/* . 2>/dev/null || true
+          ls -la
+          git add -A
+          git commit -qm "emulator run $GITHUB_RUN_NUMBER" || true
+          git branch -M ci-shots
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" ci-shots
