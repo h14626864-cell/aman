@@ -32,6 +32,10 @@ class SettingsRepository(private val context: Context) {
         val MIC_TEST_STATUS = stringPreferencesKey("mic_test_status")
         val FIRST_RUN_DISMISSED = booleanPreferencesKey("first_run_dismissed")
         val ANTI_SPOOF_THRESHOLD = stringPreferencesKey("anti_spoof_threshold")
+        val KEYWORD_WATCH = booleanPreferencesKey("keyword_watch_enabled")
+        val KEYWORDS = stringPreferencesKey("watched_keywords")
+        val AI_CONTEXT = booleanPreferencesKey("ai_context_analysis_enabled")
+        val GEMINI_KEY = stringPreferencesKey("gemini_api_key")
     }
 
     val settingsFlow: Flow<AmanSettings> = context.amanDataStore.data.map { prefs ->
@@ -49,7 +53,15 @@ class SettingsRepository(private val context: Context) {
             aiConsentGranted = prefs[Keys.AI_CONSENT_GRANTED] ?: true,
             micTestStatus = MicTestStatus.fromKey(prefs[Keys.MIC_TEST_STATUS]),
             firstRunBannerDismissed = prefs[Keys.FIRST_RUN_DISMISSED] ?: false,
-            antiSpoofThreshold = parsedThr
+            antiSpoofThreshold = parsedThr,
+            keywordWatchEnabled = prefs[Keys.KEYWORD_WATCH] ?: false,
+            keywords = prefs[Keys.KEYWORDS]
+                ?.split(',')
+                ?.map { it.trim() }
+                ?.filter { it.isNotBlank() }
+                ?: AmanSettings.DEFAULT_KEYWORDS,
+            aiContextAnalysisEnabled = prefs[Keys.AI_CONTEXT] ?: false,
+            geminiApiKey = prefs[Keys.GEMINI_KEY] ?: ""
         )
     }
 
@@ -83,6 +95,23 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setMicTestStatus(status: MicTestStatus) {
         context.amanDataStore.edit { it[Keys.MIC_TEST_STATUS] = status.key }
+    }
+
+    suspend fun setKeywordWatchEnabled(enabled: Boolean) {
+        context.amanDataStore.edit { it[Keys.KEYWORD_WATCH] = enabled }
+    }
+
+    suspend fun setKeywords(keywords: List<String>) {
+        val clean = keywords.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        context.amanDataStore.edit { it[Keys.KEYWORDS] = clean.joinToString(",") }
+    }
+
+    suspend fun setAiContextAnalysisEnabled(enabled: Boolean) {
+        context.amanDataStore.edit { it[Keys.AI_CONTEXT] = enabled }
+    }
+
+    suspend fun setGeminiApiKey(key: String) {
+        context.amanDataStore.edit { it[Keys.GEMINI_KEY] = key.trim() }
     }
 
     suspend fun dismissFirstRunBanner() {

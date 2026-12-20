@@ -256,8 +256,20 @@ data class AmanSettings(
     val aiConsentGranted: Boolean = true,
     val micTestStatus: MicTestStatus = MicTestStatus.UNKNOWN,
     val firstRunBannerDismissed: Boolean = false,
-    val antiSpoofThreshold: Float? = null // null = not calibrated yet
-)
+    val antiSpoofThreshold: Float? = null, // null = not calibrated yet
+    // Live call-context analysis
+    val keywordWatchEnabled: Boolean = false,
+    val keywords: List<String> = DEFAULT_KEYWORDS,
+    val aiContextAnalysisEnabled: Boolean = false,
+    val geminiApiKey: String = ""
+) {
+    companion object {
+        /** Words that turn up in almost every scam call in Egypt. The user can edit them. */
+        val DEFAULT_KEYWORDS: List<String> = listOf(
+            "فيزا", "بنك", "تحويل", "OTP", "كود", "رقم سري", "محفظة", "فودافون كاش", "انستاباي"
+        )
+    }
+}
 
 data class TestLabClip(
     val id: Long,
@@ -306,6 +318,10 @@ data class LiveCallUiState(
     val antiSpoofThreshold: Float? = null,
     val antiSpoofIndicatorPercent: Int? = null,
     val escalationTriggerCount: Int = 0,
+    val liveTranscript: String = "",
+    val keywordHit: String? = null,
+    val aiContextRisk: String? = null,
+    val aiContextReason: String? = null,
     val highestRiskMoment: HighestRiskMoment? = null,
     val rollingSummary: String = ""
 )

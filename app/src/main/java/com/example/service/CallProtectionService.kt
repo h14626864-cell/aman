@@ -30,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.sqrt
@@ -92,11 +93,17 @@ class CallProtectionService : Service() {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val AI_ANALYSIS_INTERVAL_MS = 12_000L
+    private val KEYWORD_CHANNEL_ID = "aman_keyword_alerts"
+    private val KEYWORD_NOTIFICATION_ID = 4301
     private var captureJob: Job? = null
     private var notificationObserverJob: Job? = null
     private var openedRecorder: OpenedAudioRecorder? = null
     private var farEndStream: com.example.capture.FarEndStream? = null
     private var micFallbackDone = false
+    private var speechEngine: com.example.speech.LiveSpeechEngine? = null
+    private var aiJob: Job? = null
+    @Volatile private var latestTranscript: String = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -157,6 +164,7 @@ class CallProtectionService : Service() {
         captureJob?.cancel()
         captureJob = serviceScope.launch {
             val pipeline = resolvePipeline()
+            startCallContextWatchers(pipeline)
             // Preferred path 1: root. su + app_process recorder streams the call downlink
             // straight into the app, with no second app installed and no speakerphone.
             val rootStream = if (forceMic) null else try {
@@ -243,6 +251,7 @@ class CallProtectionService : Service() {
                     val activeRec = recorder ?: break
                     val read = activeRec.recorder.read(readFrame, 0, readFrame.size)
                     if (read > 0) {
+                        speechEngine?.feed(readFrame, read)
                         var sumSq = 0.0
                         for (i in 0 until read) {
                             val s = readFrame[i]
@@ -393,8 +402,10 @@ class CallProtectionService : Service() {
                         filled += n
                     }
                     var sumSq = 0.0
+                    val frameShorts = ShortArray(1600)
                     for (i in 0 until 1600) {
                         val s = ((frameBytes[2 * i + 1].toInt() shl 8) or (frameBytes[2 * i].toInt() and 0xFF)).toShort()
+                        frameShorts[i] = s
                         chunkBuffer[offset++] = s
                         val norm = s / 32768.0
                         sumSq += norm * norm
@@ -411,6 +422,7 @@ class CallProtectionService : Service() {
                             chunkIndex++
                         }
                     }
+                    speechEngine?.feed(frameShorts, frameShorts.size)
                     val rms = sqrt(sumSq / 1600).toFloat()
                     pipeline.pushLiveAmplitude((rms * 4.8f).coerceIn(0.06f, 1f))
                     if (rms >= 0.004f && !handedToEarpiece) {
@@ -443,6 +455,95 @@ class CallProtectionService : Service() {
     }
 
     /**
+     * Live call-context analysis: an on-device Arabic recogniser turns the call audio into
+     * text, watched keywords alert the moment they are said, and (only if the user turned it
+     * on and pasted their own key) Gemini reads the text for a second opinion.
+     */
+    private suspend fun startCallContextWatchers(pipeline: LiveCallPipeline) {
+        if (speechEngine != null) return
+        val settings = runCatching {
+            AmanGraph.get(applicationContext).settingsRepo.settingsFlow.first()
+        }.getOrNull() ?: return
+        if (!settings.keywordWatchEnabled && !settings.aiContextAnalysisEnabled) return
+        if (!com.example.speech.SpeechModelStore.isReady(applicationContext)) {
+            pipeline.reportCaptureProblem(
+                "تنبيه الكلمات محتاج موديل الكلام العربي — نزّله من الإعدادات مرة واحدة",
+                "Keyword alerts need the Arabic speech model - download it once from Settings"
+            )
+            return
+        }
+        val engine = com.example.speech.LiveSpeechEngine(
+            context = applicationContext,
+            keywords = settings.keywords,
+            onPartial = { pipeline.updateTranscript(it) },
+            onKeyword = { keyword ->
+                pipeline.reportKeywordHit(keyword)
+                notifyKeyword(keyword)
+            },
+            onText = { text -> latestTranscript = text }
+        )
+        speechEngine = engine
+        engine.start()
+        if (settings.aiContextAnalysisEnabled && settings.geminiApiKey.isNotBlank()) {
+            aiJob?.cancel()
+            aiJob = serviceScope.launch {
+                while (isActive) {
+                    delay(AI_ANALYSIS_INTERVAL_MS)
+                    val text = latestTranscript
+                    if (text.length < 40) continue
+                    val verdict = com.example.ai.GeminiRiskAnalyzer
+                        .analyze(settings.geminiApiKey, text)
+                        .getOrNull() ?: continue
+                    pipeline.setAiContextRisk(verdict.risk, verdict.reason)
+                    if (verdict.risk == "high") notifyKeyword("تحليل الـAI")
+                }
+            }
+        }
+    }
+
+    private fun stopCallContextWatchers() {
+        aiJob?.cancel()
+        aiJob = null
+        speechEngine?.stop()
+        speechEngine = null
+        latestTranscript = ""
+    }
+
+    private fun notifyKeyword(keyword: String) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (nm.getNotificationChannel(KEYWORD_CHANNEL_ID) == null) {
+                    nm.createNotificationChannel(
+                        NotificationChannel(
+                            KEYWORD_CHANNEL_ID,
+                            "تنبيه كلمات المكالمة",
+                            NotificationManager.IMPORTANCE_HIGH
+                        ).apply {
+                            description = "تنبيه فوري لما كلمة حساسة تتقال في المكالمة"
+                            enableVibration(true)
+                        }
+                    )
+                }
+            }
+            val notification = buildNotification(
+                title = "أمان: كلمة حساسة في المكالمة",
+                body = "«$keyword» اتقالت دلوقتي — خد بالك، ده أسلوب نصب شائع"
+            )
+            nm.notify(KEYWORD_NOTIFICATION_ID, notification)
+            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 120, 80, 200), -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(longArrayOf(0, 120, 80, 200), -1)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "keyword notification failed: ${t.javaClass.simpleName}")
+        }
+    }
+
+    /**
      * A dead direct stream must not end the protection: the microphone route takes over for
      * the rest of the call, once.
      */
@@ -459,6 +560,7 @@ class CallProtectionService : Service() {
     }
 
     private fun stopCaptureAndSelf() {
+        stopCallContextWatchers()
         TelecomCallBridge.clearDirectRoute()
         micFallbackDone = false
         captureJob?.cancel()

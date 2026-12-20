@@ -135,6 +135,46 @@ class LiveCallPipeline(
         _state.update { it.copy(warningBannerAr = reasonAr, warningBannerEn = reasonEn) }
     }
 
+    /** Live text of what the other side is saying, as the recogniser hears it. */
+    fun updateTranscript(text: String) {
+        _state.update { it.copy(liveTranscript = text) }
+    }
+
+    /**
+     * A watched word was just said. This is the moment the whole feature exists for, so it
+     * lands as a loud banner and a timeline note instead of waiting for the next verdict.
+     */
+    fun reportKeywordHit(keyword: String) {
+        val ar = "كلمة حساسة في المكالمة: «$keyword» — خد بالك، ده أسلوب نصب شائع"
+        val en = "Sensitive word in this call: \"$keyword\" - a common scam pattern"
+        _state.update { state ->
+            state.copy(
+                keywordHit = keyword,
+                warningBannerAr = ar,
+                warningBannerEn = en,
+                notes = state.notes + LiveNote(
+                    id = "kw_${++noteCounter}",
+                    timestampSec = state.elapsedSec,
+                    textAr = ar,
+                    textEn = en,
+                    severity = RiskLevel.DANGER
+                )
+            )
+        }
+    }
+
+    /** Result of the optional Gemini read of the transcript. */
+    fun setAiContextRisk(risk: String, reason: String) {
+        _state.update {
+            it.copy(
+                aiContextRisk = risk,
+                aiContextReason = reason,
+                warningBannerAr = if (risk == "high") "تحليل الـAI: المكالمة دي شكلها نصب — $reason" else it.warningBannerAr,
+                warningBannerEn = if (risk == "high") "AI read of this call: likely a scam - $reason" else it.warningBannerEn
+            )
+        }
+    }
+
     fun clearCaptureProblem() {
         captureNoticeAr = null
         captureNoticeEn = null

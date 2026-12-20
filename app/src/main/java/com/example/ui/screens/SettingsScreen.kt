@@ -81,6 +81,14 @@ fun SettingsScreen(
     onSetFamilySafeWord: (String) -> Unit,
     onSetSensitivity: (SensitivityLevel) -> Unit,
     onSetLiveNotesEnabled: (Boolean) -> Unit,
+    onSetKeywordWatchEnabled: (Boolean) -> Unit = {},
+    onAddKeyword: (String) -> Unit = {},
+    onRemoveKeyword: (String) -> Unit = {},
+    onSetAiContextAnalysisEnabled: (Boolean) -> Unit = {},
+    onSetGeminiApiKey: (String) -> Unit = {},
+    speechModelReady: Boolean = false,
+    speechModelProgress: Float = -1f,
+    onDownloadSpeechModel: () -> Unit = {},
     onOpenMicTest: () -> Unit,
     onOpenDemoMode: () -> Unit,
     onOpenTestLab: () -> Unit = {},
@@ -93,6 +101,9 @@ fun SettingsScreen(
 
     var safeWordInput by remember { mutableStateOf(settings.familySafeWord) }
     var showWipeConfirm by remember { mutableStateOf(false) }
+    var keywordInput by remember { mutableStateOf("") }
+    var geminiInput by remember { mutableStateOf(settings.geminiApiKey) }
+    var showGeminiKey by remember { mutableStateOf(false) }
 
     LaunchedEffect(settings.familySafeWord) {
         if (safeWordInput != settings.familySafeWord) {
@@ -350,6 +361,170 @@ fun SettingsScreen(
                         onCheckedChange = onSetLiveNotesEnabled,
                         modifier = Modifier.testTag("toggle_live_notes_switch")
                     )
+                }
+            }
+        }
+
+        // Live call context: on-device transcript, watched words, optional AI read.
+        LiquidGlassCard(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = tr(lang, "تحليل كلام المكالمة", "Live call context"),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr(lang, "تنبيه الكلمات الحساسة", "Sensitive-word alerts"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = tr(
+                                lang,
+                                "الكلام يتحول لنص على الجهاز، وأول ما كلمة من القايمة تتقال بيجيلك تنبيه فوري",
+                                "Speech is transcribed on the device; the moment a watched word is said you get an instant alert"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = glass.subtleText
+                        )
+                    }
+                    Switch(
+                        checked = settings.keywordWatchEnabled,
+                        onCheckedChange = onSetKeywordWatchEnabled,
+                        modifier = Modifier.testTag("toggle_keyword_watch")
+                    )
+                }
+
+                if (settings.keywordWatchEnabled) {
+                    settings.keywords.forEach { keyword ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = keyword,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            TextButton(onClick = { onRemoveKeyword(keyword) }) {
+                                Text(tr(lang, "حذف", "Remove"), color = glass.subtleText)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = keywordInput,
+                            onValueChange = { keywordInput = it.take(30) },
+                            label = { Text(tr(lang, "كلمة جديدة", "New word")) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("keyword_input")
+                        )
+                        TextButton(
+                            onClick = {
+                                if (keywordInput.isNotBlank()) {
+                                    onAddKeyword(keywordInput)
+                                    keywordInput = ""
+                                }
+                            },
+                            modifier = Modifier.testTag("keyword_add")
+                        ) {
+                            Text(tr(lang, "إضافة", "Add"), color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                    if (!speechModelReady) {
+                        Text(
+                            text = when {
+                                speechModelProgress >= 2f -> tr(lang, "بيتم فك الضغط…", "Unpacking…")
+                                speechModelProgress >= 0f -> tr(
+                                    lang,
+                                    "بنزّل موديل الكلام العربي: ${(speechModelProgress * 100).toInt()}%",
+                                    "Downloading the Arabic speech model: ${(speechModelProgress * 100).toInt()}%"
+                                )
+                                else -> tr(
+                                    lang,
+                                    "محتاج تنزّل موديل الكلام العربي مرة واحدة (حوالي 100 ميجا) — بعده بيشتغل من غير نت",
+                                    "Download the Arabic speech model once (~100 MB). After that it works offline."
+                                )
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = glass.subtleText
+                        )
+                        TextButton(
+                            onClick = onDownloadSpeechModel,
+                            modifier = Modifier.testTag("speech_model_download")
+                        ) {
+                            Text(tr(lang, "تنزيل الموديل", "Download the model"), color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr(lang, "تحليل بالـAI (Gemini)", "AI read of the call (Gemini)"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = tr(
+                                lang,
+                                "نص المكالمة بيتبعت لجوجل بمفتاحك انت، ومفيش صوت بيتبعت. سيبها مقفولة لو مش عايز",
+                                "The transcript is sent to Google with your own key; no audio is sent. Leave it off if you prefer."
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = glass.subtleText
+                        )
+                    }
+                    Switch(
+                        checked = settings.aiContextAnalysisEnabled,
+                        onCheckedChange = onSetAiContextAnalysisEnabled,
+                        modifier = Modifier.testTag("toggle_ai_context")
+                    )
+                }
+
+                if (settings.aiContextAnalysisEnabled) {
+                    OutlinedTextField(
+                        value = geminiInput,
+                        onValueChange = { geminiInput = it.trim() },
+                        label = { Text(tr(lang, "مفتاح Gemini API", "Gemini API key")) },
+                        singleLine = true,
+                        visualTransformation = if (showGeminiKey) androidx.compose.ui.text.input.VisualTransformation.None
+                        else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("gemini_key_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { showGeminiKey = !showGeminiKey }) {
+                            Text(
+                                tr(lang, if (showGeminiKey) "إخفاء" else "إظهار", if (showGeminiKey) "Hide" else "Show"),
+                                color = glass.subtleText
+                            )
+                        }
+                        TextButton(
+                            onClick = { onSetGeminiKey(geminiInput) },
+                            modifier = Modifier.testTag("gemini_key_save")
+                        ) {
+                            Text(tr(lang, "حفظ المفتاح", "Save key"), color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
                 }
             }
         }

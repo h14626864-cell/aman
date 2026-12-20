@@ -106,6 +106,8 @@ fun AmanApp(
     initialDialNumber: String? = null
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val speechModelReady by viewModel.speechModelReady.collectAsStateWithLifecycle()
+    val speechModelProgress by viewModel.speechModelProgress.collectAsStateWithLifecycle()
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
     val recents by viewModel.recents.collectAsStateWithLifecycle()
     val testLabClips by viewModel.testLabClips.collectAsStateWithLifecycle()
@@ -482,6 +484,14 @@ fun AmanApp(
                                     onSetFamilySafeWord = { viewModel.setFamilySafeWord(it) },
                                     onSetSensitivity = { viewModel.setSensitivity(it) },
                                     onSetLiveNotesEnabled = { viewModel.setLiveNotesEnabled(it) },
+                                    onSetKeywordWatchEnabled = { viewModel.setKeywordWatchEnabled(it) },
+                                    onAddKeyword = { viewModel.addKeyword(it) },
+                                    onRemoveKeyword = { viewModel.removeKeyword(it) },
+                                    onSetAiContextAnalysisEnabled = { viewModel.setAiContextAnalysisEnabled(it) },
+                                    onSetGeminiApiKey = { viewModel.setGeminiApiKey(it) },
+                                    speechModelReady = speechModelReady,
+                                    speechModelProgress = speechModelProgress,
+                                    onDownloadSpeechModel = { viewModel.downloadSpeechModel() },
                                     onOpenMicTest = { overlayScreen = OverlayScreen.MIC_TEST },
                                     onOpenDemoMode = { overlayScreen = OverlayScreen.DEMO_MODE },
                                     onOpenTestLab = { overlayScreen = OverlayScreen.TEST_LAB },

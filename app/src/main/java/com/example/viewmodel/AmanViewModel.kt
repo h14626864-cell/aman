@@ -146,6 +146,13 @@ class AmanViewModel(application: Application) : AndroidViewModel(application) {
     private val antiSpoofDetector: AntiSpoofDetector = graph.antiSpoofDetector
     private val pipeline = graph.pipeline
 
+    private val _speechModelReady = MutableStateFlow(com.example.speech.SpeechModelStore.isReady(appContext))
+    val speechModelReady: StateFlow<Boolean> = _speechModelReady.asStateFlow()
+
+    /** 0..1 while downloading, 2f while unpacking, -1f when idle. */
+    private val _speechModelProgress = MutableStateFlow(-1f)
+    val speechModelProgress: StateFlow<Float> = _speechModelProgress.asStateFlow()
+
     private val _isDefaultDialer = MutableStateFlow(checkIsDefaultDialer())
     val isDefaultDialer: StateFlow<Boolean> = _isDefaultDialer.asStateFlow()
 
@@ -1263,6 +1270,33 @@ class AmanViewModel(application: Application) : AndroidViewModel(application) {
     fun setSensitivity(level: SensitivityLevel) = viewModelScope.launch { settingsRepo.setSensitivity(level) }
     fun setLiveNotesEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepo.setLiveNotesEnabled(enabled) }
     fun dismissFirstRunBanner() = viewModelScope.launch { settingsRepo.dismissFirstRunBanner() }
+
+    fun setKeywordWatchEnabled(enabled: Boolean) =
+        viewModelScope.launch { settingsRepo.setKeywordWatchEnabled(enabled) }
+
+    fun addKeyword(keyword: String) = viewModelScope.launch {
+        settingsRepo.setKeywords(settings.value.keywords + keyword)
+    }
+
+    fun removeKeyword(keyword: String) = viewModelScope.launch {
+        settingsRepo.setKeywords(settings.value.keywords - keyword)
+    }
+
+    fun setAiContextAnalysisEnabled(enabled: Boolean) =
+        viewModelScope.launch { settingsRepo.setAiContextAnalysisEnabled(enabled) }
+
+    fun setGeminiApiKey(key: String) = viewModelScope.launch { settingsRepo.setGeminiApiKey(key) }
+
+    /** One-time download of the on-device Arabic speech model used by the keyword watcher. */
+    fun downloadSpeechModel() = viewModelScope.launch {
+        if (_speechModelProgress.value in 0f..1f) return@launch
+        _speechModelProgress.value = 0f
+        val result = com.example.speech.SpeechModelStore.install(appContext) { progress ->
+            _speechModelProgress.value = if (progress < 0f) 2f else progress
+        }
+        _speechModelProgress.value = -1f
+        _speechModelReady.value = result.isSuccess
+    }
 
     fun deleteCallRecord(id: Long) = viewModelScope.launch {
         database.callRecordDao().deleteById(id)

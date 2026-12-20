@@ -12,8 +12,12 @@ android {
     applicationId = "com.aistudio.amanvoice.qrmxkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "1.1"
+    ndk {
+      // The recogniser ships native libraries; phones are arm, so skip the emulator ABIs.
+      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -102,6 +106,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
   implementation(libs.onnxruntime.android)
+  // On-device Arabic speech recognition for live keyword alerts (Apache-2.0).
+  implementation("com.alphacephei:vosk-android:0.3.47")
   // In-app ADB (wireless-debugging pairing + shell) — vendored from adb-kt (Apache-2.0).
   implementation("com.squareup.okio:okio:3.18.1")
   implementation("org.bouncycastle:bcprov-jdk18on:1.85")
