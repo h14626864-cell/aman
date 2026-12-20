@@ -21,6 +21,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
+      - name: Bundle the Arabic speech model
+        run: |
+          mkdir -p app/src/main/assets
+          curl -sSL -o app/src/main/assets/vosk-model-ar.zip \
+            https://github.com/h14626864-cell/aman/releases/download/model-ar-v1/vosk-model-ar.zip
+          ls -lh app/src/main/assets/vosk-model-ar.zip
       - name: Debug keystore
         run: |
           keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
@@ -49,8 +55,8 @@ jobs:
       - name: Publish release asset
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.2
-          name: Aman v0.3.2 (debug)
+          tag_name: v0.4.0
+          name: Aman v0.4.0 (debug)
           body: |
             Debug build for Hamza.
 
@@ -66,10 +72,10 @@ jobs:
               banner, vibration and a notification.
             - Optional AI read of the transcript with Gemini (on by default here because the key
               is baked in). Text only, never audio.
-            - The Arabic speech model is a one-tap download in Settings (~100 MB, once, then it
-              works offline). Fixed: the download now comes from this repo's own release asset
-              (with the upstream site as a fallback), shows a percentage, and reports the real
-              reason if it fails instead of doing nothing.
+            - The Arabic speech model is now inside the APK and installs itself on first use:
+              no button, no download, nothing for the user to do. That is why this APK is ~175 MB.
+            - Settings no longer offers a model download (the developer-only entry stays in
+              debug builds).
             - Fixed: the AI call used gemini-2.0-flash, which Google has retired (404). It now
               follows the current Flash model with fallbacks.
             - Includes the pairing-link fix from v0.2.0.

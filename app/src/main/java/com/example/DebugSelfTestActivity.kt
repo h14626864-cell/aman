@@ -65,16 +65,16 @@ class DebugSelfTestActivity : Activity() {
 
     private suspend fun runAll() {
         try {
-            line("STEP 1 model download starting")
-            var lastShown = -1
-            val install = SpeechModelStore.install(applicationContext) { progress ->
-                val percent = if (progress < 0f) 100 else (progress * 100).toInt()
-                if (percent != lastShown && percent % 10 == 0) {
-                    lastShown = percent
-                    runOnUiThread { line("STEP 1 progress $percent%") }
-                }
+            line("STEP 1 model install (bundled asset first, no user action)")
+            val bundled = try {
+                assets.open("vosk-model-ar.zip").close()
+                true
+            } catch (_: Throwable) {
+                false
             }
-            line("STEP 1 download result ok=${install.isSuccess} err=${install.exceptionOrNull()?.message ?: "-"}")
+            line("STEP 1 bundled asset present=$bundled")
+            val installed = SpeechModelStore.ensureInstalled(applicationContext)
+            line("STEP 1 install ok=$installed")
             val ready = SpeechModelStore.isReady(applicationContext)
             line("STEP 1 model ready=$ready dir=${SpeechModelStore.modelDir(applicationContext).absolutePath}")
 

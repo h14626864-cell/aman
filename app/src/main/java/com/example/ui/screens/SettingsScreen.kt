@@ -443,7 +443,7 @@ fun SettingsScreen(
                             Text(tr(lang, "إضافة", "Add"), color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
-                    if (!speechModelReady) {
+                    if (!speechModelReady && com.example.BuildConfig.DEBUG) {
                         Text(
                             text = when {
                                 speechModelProgress >= 2f -> tr(lang, "بيتم فك الضغط…", "Unpacking…")
