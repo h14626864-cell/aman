@@ -35,7 +35,9 @@ jobs:
           ls -lh app/src/main/assets/vosk-model-ar.zip
       - name: Debug keystore
         run: |
-          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          # The keystore is pinned in the repo so every build keeps the same SHA-1
+          # (Firebase phone sign-in is bound to it).
+          keytool -list -v -keystore debug.keystore -storepass android | grep -E 'SHA1:|SHA256:'
       - name: Build debug APK
         env:
           AMAN_KEY: ${{ secrets.AMAN_GEMINI_KEY }}
