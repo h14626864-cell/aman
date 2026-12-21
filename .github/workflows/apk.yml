@@ -14,6 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read version
+        id: version
+        run: |
+          V=$(grep -hoP 'versionName\s*=\s*"\K[^"]+' app/build.gradle app/build.gradle.kts 2>/dev/null | head -1)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -55,10 +61,10 @@ jobs:
       - name: Publish release asset
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.6.0
-          name: Aman v0.6.0 (debug)
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: Aman ${{ steps.version.outputs.tag }} (debug)
           body: |
-            Debug build for Hamza. The version is shown at the bottom of Settings.
+            Debug build for Hamza. The version is shown at the bottom of Settings: ${{ steps.version.outputs.version }}.
 
             ⚠️ النسخة دي فيها مفتاح Gemini شخصي متسجل جوه التطبيق عشان يشتغل من غير أي إعداد.
             لو المفتاح اتساء استخدامه أو اتشارك، هيتم تغييره وفصل النسخة دي.
