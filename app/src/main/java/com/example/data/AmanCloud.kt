@@ -11,6 +11,27 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** A number the service publishes as the real line of a company or a service. */
+data class OfficialNumber(
+    val number: String,
+    val nameAr: String,
+    val nameEn: String,
+    val category: String
+) {
+    companion object {
+        /** Shown when the shared list cannot be reached, so the screen is never empty. */
+        val builtIn = listOf(
+            OfficialNumber("122", "الشرطة", "Police", "emergency"),
+            OfficialNumber("123", "الإسعاف", "Ambulance", "emergency"),
+            OfficialNumber("180", "المطافي", "Fire brigade", "emergency"),
+            OfficialNumber("110", "أورنج", "Orange Egypt", "telecom"),
+            OfficialNumber("111", "المصرية للاتصالات WE", "Telecom Egypt WE", "telecom"),
+            OfficialNumber("168", "فودافون", "Vodafone Egypt", "telecom"),
+            OfficialNumber("16555", "اتصالات", "Etisalat Egypt", "telecom")
+        )
+    }
+}
+
 /**
  * The shared side of Aman: who is who, and which numbers are reported.
  *
@@ -167,6 +188,41 @@ object AmanCloud {
             if (!official.isNullOrBlank()) return official
         }
         return nameForNumber(phone).getOrNull()
+    }
+
+    /** The published list of official numbers. */
+    suspend fun officialNumbers(): Result<List<OfficialNumber>> = withContext(Dispatchers.IO) {
+        if (!isConfigured) return@withContext Result.success(emptyList())
+        try {
+            val request = headers(
+                Request.Builder()
+                    .url(url(TABLE_OFFICIAL + "?select=number,name_ar,name_en,category&order=category.asc,number.asc"))
+                    .get()
+            ).build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@withContext Result.success(emptyList())
+                val text = response.body?.string().orEmpty()
+                val list = try {
+                    val array = JSONArray(text)
+                    (0 until array.length()).mapNotNull { i ->
+                        val obj = array.optJSONObject(i) ?: return@mapNotNull null
+                        val number = obj.optString("number")
+                        if (number.isBlank()) return@mapNotNull null
+                        OfficialNumber(
+                            number = number,
+                            nameAr = obj.optString("name_ar"),
+                            nameEn = obj.optString("name_en"),
+                            category = obj.optString("category")
+                        )
+                    }
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+                Result.success(list)
+            }
+        } catch (_: Throwable) {
+            Result.success(emptyList())
+        }
     }
 
     /** Files a scam report; the row feeds the public list and the family alerts. */

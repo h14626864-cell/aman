@@ -83,6 +83,7 @@ import com.example.ui.screens.ContactsScreen
 import com.example.ui.screens.DemoModeScreen
 import com.example.ui.screens.KeypadScreen
 import com.example.ui.screens.MicTestScreen
+import com.example.ui.screens.OfficialNumbersScreen
 import com.example.ui.screens.RecentsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SimOptionRowCard
@@ -97,7 +98,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class MainTab { KEYPAD, CONTACTS, RECENTS, SETTINGS }
-enum class OverlayScreen { NONE, ACTIVE_CALL, ENROLLMENT, DEMO_MODE, MIC_TEST, TEST_LAB, ADB_PAIRING }
+enum class OverlayScreen { NONE, ACTIVE_CALL, ENROLLMENT, DEMO_MODE, MIC_TEST, TEST_LAB, ADB_PAIRING, OFFICIAL_NUMBERS }
 
 @Composable
 fun AmanApp(
@@ -368,6 +369,18 @@ fun AmanApp(
                         )
                     }
 
+                    OverlayScreen.OFFICIAL_NUMBERS -> {
+                        OfficialNumbersScreen(
+                            onBack = { overlayScreen = OverlayScreen.NONE },
+                            onCall = { number ->
+                                if (number.isNotBlank()) {
+                                    viewModel.setDialpadNumber(number)
+                                    overlayScreen = OverlayScreen.NONE
+                                    initiateCallWithPermissions(number)
+                                }
+                            }
+                        )
+                    }
                     OverlayScreen.ENROLLMENT -> {
                         VoiceEnrollmentScreen(
                             state = enrollmentState,
@@ -460,6 +473,7 @@ fun AmanApp(
                                     onOpenActiveCall = { overlayScreen = OverlayScreen.ACTIVE_CALL },
                                     onOpenDemoMode = { overlayScreen = OverlayScreen.DEMO_MODE },
                                     onOpenMicTest = { overlayScreen = OverlayScreen.MIC_TEST },
+                                    onOpenOfficialNumbers = { overlayScreen = OverlayScreen.OFFICIAL_NUMBERS },
                                     onDismissFirstRunBanner = { viewModel.dismissFirstRunBanner() },
                                     onOpenAdbPairing = { overlayScreen = OverlayScreen.ADB_PAIRING }
                                 )

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Science
@@ -91,6 +92,7 @@ fun SettingsScreen(
     speechModelError: String? = null,
     onDownloadSpeechModel: () -> Unit = {},
     onOpenMicTest: () -> Unit,
+    onOpenOfficialNumbers: () -> Unit = {},
     onOpenDemoMode: () -> Unit,
     onOpenTestLab: () -> Unit = {},
     onDeleteAllVoiceData: () -> Unit,
@@ -501,6 +503,19 @@ fun SettingsScreen(
                     MicTestStatus.SILENCED -> tr(lang, "مكتوم/غير مدعوم", "Silenced")
                     MicTestStatus.UNKNOWN -> tr(lang, "لم يُختبر", "Not tested")
                 }
+
+                ActionSettingsRow(
+                    icon = Icons.Filled.VerifiedUser,
+                    title = tr(lang, "الأرقام الرسمية", "Official Numbers"),
+                    subtitle = tr(
+                        lang,
+                        "أرقام البنوك والشركات والطوارئ المتحقق منها",
+                        "Verified bank, company and emergency numbers"
+                    ),
+                    actionLabel = tr(lang, "عرض", "View"),
+                    onClick = onOpenOfficialNumbers,
+                    testTag = "settings_official_numbers_button"
+                )
 
                 ActionSettingsRow(
                     icon = Icons.Filled.Mic,
