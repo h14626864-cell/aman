@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "769476536195",
+    "project_id": "max1-1573c",
+    "storage_bucket": "max1-1573c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:769476536195:android:dfa57a995ba99a69a1f8b6",
+        "android_client_info": {
+          "package_name": "com.aistudio.amanvoice.qrmxkp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC-P47MpteJo2utOO3eWSBd_zIkw0tNVn0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
