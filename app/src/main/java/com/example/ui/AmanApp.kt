@@ -473,7 +473,6 @@ fun AmanApp(
                                     onOpenActiveCall = { overlayScreen = OverlayScreen.ACTIVE_CALL },
                                     onOpenDemoMode = { overlayScreen = OverlayScreen.DEMO_MODE },
                                     onOpenMicTest = { overlayScreen = OverlayScreen.MIC_TEST },
-                                    onOpenOfficialNumbers = { overlayScreen = OverlayScreen.OFFICIAL_NUMBERS },
                                     onDismissFirstRunBanner = { viewModel.dismissFirstRunBanner() },
                                     onOpenAdbPairing = { overlayScreen = OverlayScreen.ADB_PAIRING }
                                 )
@@ -532,6 +531,7 @@ fun AmanApp(
                                     speechModelError = speechModelError,
                                     onDownloadSpeechModel = { viewModel.downloadSpeechModel() },
                                     onOpenMicTest = { overlayScreen = OverlayScreen.MIC_TEST },
+                                    onOpenOfficialNumbers = { overlayScreen = OverlayScreen.OFFICIAL_NUMBERS },
                                     onOpenDemoMode = { overlayScreen = OverlayScreen.DEMO_MODE },
                                     onOpenTestLab = { overlayScreen = OverlayScreen.TEST_LAB },
                                     onOpenAdbPairing = { overlayScreen = OverlayScreen.ADB_PAIRING },
