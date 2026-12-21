@@ -56,6 +56,14 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
           grep -E "^(e|w): " build.log | head -40 >> $GITHUB_STEP_SUMMARY || echo 'no e:/w: lines' >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
+      - name: Sign with the pinned keystore
+        run: |
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
+          echo "apksigner=$APKSIGNER"
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$APKSIGNER" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android \
+            --ks-key-alias androiddebugkey --out "$APK.signed" "$APK"
+          mv "$APK.signed" "$APK"
       - name: Signing certificate
         run: |
           echo '--- repo keystore ---'
@@ -92,7 +100,7 @@ jobs:
           echo "signer-sha1-lower=$ACTUAL"
           echo "### APK signer SHA-1: $ACTUAL" >> "$GITHUB_STEP_SUMMARY"
           EXPECTED=7b:84:67:2c:29:ff:44:c2:bb:35:eb:04:71:99:b7:a8:7e:84:18:0d
-          if [ "$ACTUAL" != "$EXPECTED" ]; then echo "::error::APK signer is $ACTUAL, expected $EXPECTED"; fi
+          if [ "$ACTUAL" != "$EXPECTED" ]; then echo "::error::APK signer is $ACTUAL, expected $EXPECTED"; exit 1; fi
       - name: Fingerprint
         run: |
           ls -l app/build/outputs/apk/debug/app-debug.apk
