@@ -59,10 +59,14 @@ jobs:
       - name: Signing certificate
         run: |
           echo '--- repo keystore ---'
-          keytool -list -v -keystore debug.keystore -storepass android | grep -E 'SHA1:|Alias name'
+          keytool -list -v -keystore debug.keystore -storepass android | grep -i 'SHA1:' || true
           echo '--- apk signer ---'
-          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -E 'Signer #1 certificate SHA-1|Signer #1 certificate DN'
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee signer.txt || true
+          ACTUAL=$(sed -n 's/^Signer #1 certificate SHA-1 digest: //p' signer.txt | head -1)
+          echo "signer-sha1=$ACTUAL"
+          EXPECTED=7b:84:67:2c:29:ff:44:c2:bb:35:eb:04:71:99:b7:a8:7e:84:18:0d
+          if [ "$ACTUAL" != "$EXPECTED" ]; then echo "::error::APK signer is $ACTUAL, expected $EXPECTED"; exit 1; fi
       - name: Fingerprint
         run: |
           ls -l app/build/outputs/apk/debug/app-debug.apk
