@@ -12,8 +12,8 @@ android {
     applicationId = "com.aistudio.amanvoice.qrmxkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.2"
+    versionCode = 6
+    versionName = "0.5.0"
     // A personal build can bake the user's own Gemini key in (-Paman.geminiKey=...).
     // Public builds pass nothing, so the field stays empty and the app asks for a key.
     val bakedGeminiKey = (project.findProperty("aman.geminiKey") as String?).orEmpty()
