@@ -1290,6 +1290,32 @@ class AmanViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setGeminiApiKey(key: String) = viewModelScope.launch { settingsRepo.setGeminiApiKey(key) }
 
+    // ---- First run: onboarding + one-time sign up -------------------------------
+
+    private val _signUpBusy = MutableStateFlow(false)
+    val signUpBusy: StateFlow<Boolean> = _signUpBusy.asStateFlow()
+
+    private val _signUpError = MutableStateFlow<String?>(null)
+    val signUpError: StateFlow<String?> = _signUpError.asStateFlow()
+
+    fun completeOnboarding() = viewModelScope.launch { settingsRepo.setOnboardingDone(true) }
+
+    /**
+     * One-time sign up. The profile is stored locally first so the app is usable offline,
+     * then pushed to the shared directory so other members see the name on a call.
+     */
+    fun signUp(phone: String, name: String, kind: String, age: Int) = viewModelScope.launch {
+        _signUpBusy.value = true
+        _signUpError.value = null
+        val remote = com.example.data.AmanCloud.upsertProfile(phone, name, kind, age)
+        val id = remote.getOrNull() ?: ("local-" + phone)
+        settingsRepo.saveProfile(id = id, name = name, phone = phone, birthDate = age.toString())
+        if (remote.isFailure && com.example.data.AmanCloud.isConfigured) {
+            _signUpError.value = remote.exceptionOrNull()?.message
+        }
+        _signUpBusy.value = false
+    }
+
     /** One-time download of the on-device Arabic speech model used by the keyword watcher. */
     fun downloadSpeechModel() = viewModelScope.launch {
         if (_speechModelProgress.value in 0f..1f) return@launch

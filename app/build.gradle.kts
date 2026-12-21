@@ -12,12 +12,20 @@ android {
     applicationId = "com.aistudio.amanvoice.qrmxkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 6
-    versionName = "0.5.0"
+    versionCode = 7
+    versionName = "0.6.0"
     // A personal build can bake the user's own Gemini key in (-Paman.geminiKey=...).
     // Public builds pass nothing, so the field stays empty and the app asks for a key.
     val bakedGeminiKey = (project.findProperty("aman.geminiKey") as String?).orEmpty()
     buildConfigField("String", "GEMINI_API_KEY", "\"$bakedGeminiKey\"")
+    // Supabase project for Aman (the publishable key is meant to be public; row level
+    // security on the tables is what protects the data).
+    buildConfigField("String", "SUPABASE_URL", "\"https://tgbhpzaetkereskmpofl.supabase.co\"")
+    buildConfigField(
+      "String",
+      "SUPABASE_ANON_KEY",
+      "\"sb_publishable_4mO-m5qn9cOOB-v5svFn8w_AIMEJzxY\""
+    )
     ndk {
       // The recogniser ships native libraries; phones are arm, so skip the emulator ABIs
       // unless a test build asks for them (-Paman.abis=arm64-v8a,x86_64).

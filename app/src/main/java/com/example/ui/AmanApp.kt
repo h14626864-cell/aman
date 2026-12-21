@@ -107,6 +107,8 @@ fun AmanApp(
     initialDialNumber: String? = null
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val signUpBusy by viewModel.signUpBusy.collectAsStateWithLifecycle()
+    val signUpError by viewModel.signUpError.collectAsStateWithLifecycle()
     val speechModelReady by viewModel.speechModelReady.collectAsStateWithLifecycle()
     val speechModelProgress by viewModel.speechModelProgress.collectAsStateWithLifecycle()
     val speechModelError by viewModel.speechModelError.collectAsStateWithLifecycle()
@@ -135,6 +137,20 @@ fun AmanApp(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // First run: three pages, then the one-time sign up, then the dialer.
+    if (!settings.onboardingDone) {
+        com.example.ui.screens.OnboardingScreen(onFinish = { viewModel.completeOnboarding() })
+        return
+    }
+    if (settings.profileId.isBlank()) {
+        com.example.ui.screens.SignUpScreen(
+            busy = signUpBusy,
+            error = signUpError,
+            onSubmit = { phone, name, kind, age -> viewModel.signUp(phone, name, kind, age) }
+        )
+        return
     }
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.KEYPAD) }

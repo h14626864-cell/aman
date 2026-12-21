@@ -36,6 +36,11 @@ class SettingsRepository(private val context: Context) {
         val KEYWORDS = stringPreferencesKey("watched_keywords")
         val AI_CONTEXT = booleanPreferencesKey("ai_context_analysis_enabled")
         val GEMINI_KEY = stringPreferencesKey("gemini_api_key")
+        val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val PROFILE_NAME = stringPreferencesKey("profile_name")
+        val PROFILE_PHONE = stringPreferencesKey("profile_phone")
+        val PROFILE_BIRTH = stringPreferencesKey("profile_birth_date")
+        val PROFILE_ID = stringPreferencesKey("profile_id")
     }
 
     val settingsFlow: Flow<AmanSettings> = context.amanDataStore.data.map { prefs ->
@@ -65,7 +70,12 @@ class SettingsRepository(private val context: Context) {
                 ?: com.example.BuildConfig.GEMINI_API_KEY.isNotBlank(),
             geminiApiKey = prefs[Keys.GEMINI_KEY]
                 ?.takeIf { it.isNotBlank() }
-                ?: com.example.BuildConfig.GEMINI_API_KEY
+                ?: com.example.BuildConfig.GEMINI_API_KEY,
+            onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
+            profileName = prefs[Keys.PROFILE_NAME] ?: "",
+            profilePhone = prefs[Keys.PROFILE_PHONE] ?: "",
+            profileBirthDate = prefs[Keys.PROFILE_BIRTH] ?: "",
+            profileId = prefs[Keys.PROFILE_ID] ?: ""
         )
     }
 
@@ -112,6 +122,19 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAiContextAnalysisEnabled(enabled: Boolean) {
         context.amanDataStore.edit { it[Keys.AI_CONTEXT] = enabled }
+    }
+
+    suspend fun setOnboardingDone(done: Boolean) {
+        context.amanDataStore.edit { it[Keys.ONBOARDING_DONE] = done }
+    }
+
+    suspend fun saveProfile(id: String, name: String, phone: String, birthDate: String) {
+        context.amanDataStore.edit {
+            it[Keys.PROFILE_ID] = id
+            it[Keys.PROFILE_NAME] = name
+            it[Keys.PROFILE_PHONE] = phone
+            it[Keys.PROFILE_BIRTH] = birthDate
+        }
     }
 
     suspend fun setGeminiApiKey(key: String) {

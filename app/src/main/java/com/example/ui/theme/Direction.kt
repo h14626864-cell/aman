@@ -122,7 +122,8 @@ private val PaperTokens = AmanDirectionTokens(
     ink = Color(0xFF14120D),
     inkMuted = Color(0xFF6B6659),
     hairline = Color(0xFFD8D2C2),
-    accent = Color(0xFF14120D),
+    // Green is the app's own colour now: printed paper with a deep green ink for actions.
+    accent = Color(0xFF1B6B3A),
     onAccent = Color(0xFFF7F5EE),
     safe = Color(0xFF1F7A46),
     suspicious = Color(0xFFB4761B),

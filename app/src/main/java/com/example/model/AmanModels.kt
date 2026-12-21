@@ -261,7 +261,13 @@ data class AmanSettings(
     val keywordWatchEnabled: Boolean = false,
     val keywords: List<String> = DEFAULT_KEYWORDS,
     val aiContextAnalysisEnabled: Boolean = false,
-    val geminiApiKey: String = ""
+    val geminiApiKey: String = "",
+    // Local profile + first-run state (the account itself lives in Supabase)
+    val onboardingDone: Boolean = false,
+    val profileName: String = "",
+    val profilePhone: String = "",
+    val profileBirthDate: String = "",
+    val profileId: String = ""
 ) {
     companion object {
         /** Words that turn up in almost every scam call in Egypt. The user can edit them. */
