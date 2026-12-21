@@ -443,6 +443,8 @@ fun SettingsScreen(
                             Text(tr(lang, "إضافة", "Add"), color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
