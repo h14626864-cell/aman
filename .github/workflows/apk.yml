@@ -55,8 +55,8 @@ jobs:
       - name: Publish release asset
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.4.0
-          name: Aman v0.4.0 (debug)
+          tag_name: v0.4.1
+          name: Aman v0.4.1 (debug)
           body: |
             Debug build for Hamza.
 
@@ -76,6 +76,12 @@ jobs:
               no button, no download, nothing for the user to do. That is why this APK is ~175 MB.
             - Settings no longer offers a model download (the developer-only entry stays in
               debug builds).
+            - Fixed: the pairing code notification never appeared on Android 13+. The app asked
+              for the notification permission and posted the notification in the same instant,
+              so the post was dropped before the answer arrived. It is now posted after the
+              permission is granted, on the HIGH importance channel so it pops up as a heads-up.
+            - New: the six-digit code can be typed straight into the pairing screen, so pairing
+              works even with notifications switched off.
             - Fixed: the AI call used gemini-2.0-flash, which Google has retired (404). It now
               follows the current Flash model with fallbacks.
             - Includes the pairing-link fix from v0.2.0.
