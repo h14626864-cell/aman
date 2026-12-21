@@ -101,25 +101,6 @@ fun AdbPairingScreen(
     // What the app itself sees, so nobody has to guess why pairing failed.
     var discoveryText by remember { mutableStateOf("بيدوّر على خدمة الإقران…") }
     var discoveryTick by remember { mutableStateOf(0) }
-    // The code can always be typed inside the app; the notification is a convenience.
-    var codeEntry by remember { mutableStateOf("") }
-    var notificationsAllowed by remember { mutableStateOf(AdbPairingNotifier.canPost(context)) }
-
-    fun postCodeNotification() {
-        notificationsAllowed = AdbPairingNotifier.start(
-            context = context,
-            host = host,
-            pairingPort = pairingPort.toIntOrNull() ?: 0,
-            connectPort = connectPort.toIntOrNull() ?: 0
-        )
-    }
-
-    // Have the notification waiting before the user leaves for the pairing dialog.
-    LaunchedEffect(Unit) {
-        if (AdbPairingNotifier.canPost(context)) {
-            postCodeNotification()
-        }
-    }
 
     LaunchedEffect(discoveryTick) {
         discoveryText = "بيدوّر على خدمة الإقران…"
@@ -140,32 +121,27 @@ fun AdbPairingScreen(
         else -> tokens.inkMuted
     }
 
-    // The permission dialog is asynchronous: posting before the answer was what made the
-    // code notification silently never appear on Android 13+.
     val notifPermission = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        notificationsAllowed = granted && AdbPairingNotifier.canPost(context)
-        if (notificationsAllowed) {
-            postCodeNotification()
-        } else {
-            localHint = "الإشعارات مقفولة للتطبيق — اكتب الكود في الخانة اللي فوق، وشغّلها من إعدادات التليفون لو عايزها تظهر كإشعار"
-        }
-    }
+    ) { }
 
     fun openWirelessDebugging() {
-        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
-        if (needsPermission) {
-            // Ask first; the notification is posted from the answer callback.
+        ) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            postCodeNotification()
         }
+        // The notification is posted first, so it is already waiting when the code appears.
+        AdbPairingNotifier.start(
+            context = context,
+            host = host,
+            pairingPort = pairingPort.toIntOrNull() ?: 0,
+            connectPort = connectPort.toIntOrNull() ?: 0
+        )
         val opened = WirelessDebuggingLauncher.open(context)
         localHint = if (opened) {
-            "افتح «إقران الجهاز بكود إقران» واكتب الأرقام الستة — في الإشعار أو في الخانة اللي فوق"
+            "افتح «إقران الجهاز بكود إقران» واكتب الأرقام الستة في الإشعار"
         } else {
             "مش قادر أفتح الشاشة — افتحها من الإعدادات ← خيارات المطوّر ← تصحيح الأخطاء اللاسلكي"
         }
@@ -193,68 +169,6 @@ fun AdbPairingScreen(
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
-        }
-
-        // The code can be typed here, without any notification: the system pairing dialog
-        // stays open behind it on most builds and the notification is only a shortcut.
-        LiquidGlassCard(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = tr(lang, "اكتب كود الإقران هنا (6 أرقام)", "Type the pairing code here (6 digits)"),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = codeEntry,
-                        onValueChange = { input -> codeEntry = input.filter { it.isDigit() }.take(6) },
-                        label = { Text(tr(lang, "الكود", "Code")) },
-                        singleLine = true,
-                        enabled = !busy,
-                        textStyle = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMonoFamily),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.NumberPassword,
-                            imeAction = ImeAction.Done
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("adb_code_entry")
-                    )
-                    Button(
-                        onClick = {
-                            if (codeEntry.length == 6) {
-                                onPair(host, pairingPort.toIntOrNull() ?: 0, connectPort.toIntOrNull() ?: 0, codeEntry)
-                            } else {
-                                localHint = "الكود 6 أرقام — خُدهم من بوب-أب «إقران الجهاز بكود إقران»"
-                            }
-                        },
-                        enabled = !busy,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = tokens.accent,
-                            contentColor = tokens.onAccent
-                        ),
-                        shape = RoundedCornerShape(tokens.radius(12.dp)),
-                        modifier = Modifier.testTag("adb_code_submit")
-                    ) {
-                        Text(tr(lang, "إقران", "Pair"), style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-                if (!notificationsAllowed) {
-                    Text(
-                        text = tr(
-                            lang,
-                            "الإشعارات مقفولة للتطبيق، فالكود مش هيجيلك كإشعار — استخدم الخانة دي. تقدر تشغّلها من إعدادات التليفون ← التطبيقات ← أمان ← الإشعارات.",
-                            "Notifications are off for this app, so the code will not arrive as a notification - use the field above. You can turn them on in the phone settings."
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = glass.subtleText
-                    )
-                }
-            }
         }
 
         LiquidGlassCard(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
@@ -320,20 +234,13 @@ fun AdbPairingScreen(
 
         TextButton(
             onClick = {
-                val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                    PackageManager.PERMISSION_GRANTED
-                if (needsPermission) {
-                    notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    localHint = "اسمح بالإشعارات الأول، وبعدها هيظهر إشعار كتابة الكود"
-                } else {
-                    val posted = postCodeNotification()
-                    localHint = if (posted) {
-                        "الإشعار ظهر — اكتب الـ6 أرقام جواه أو في الخانة اللي فوق"
-                    } else {
-                        "الإشعارات مقفولة للتطبيق — اكتب الكود في الخانة اللي فوق"
-                    }
-                }
+                AdbPairingNotifier.start(
+                    context = context,
+                    host = host,
+                    pairingPort = pairingPort.toIntOrNull() ?: 0,
+                    connectPort = connectPort.toIntOrNull() ?: 0
+                )
+                localHint = "الإشعار ظهر — اكتب الـ6 أرقام جواه"
             },
             modifier = Modifier.testTag("adb_notification_pair_button")
         ) {

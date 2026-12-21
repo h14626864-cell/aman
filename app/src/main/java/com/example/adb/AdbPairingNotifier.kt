@@ -38,9 +38,7 @@ object AdbPairingNotifier {
             NotificationChannel(
                 CHANNEL_ID,
                 "إقران أمان",
-                // HIGH so the code entry pops up as a heads-up: the user is on the system's
-                // pairing dialog and must not have to hunt for it in the shade.
-                NotificationManager.IMPORTANCE_HIGH
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "إدخال كود إقران تصحيح الأخطاء اللاسلكي"
                 setShowBadge(false)
@@ -64,20 +62,7 @@ object AdbPairingNotifier {
     }
 
     /** Keeps the host and the pairing port so the notification's code has somewhere to go. */
-    /** True when the app may post notifications at all (Android 13+ needs the permission). */
-    fun canPost(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            androidx.core.content.ContextCompat.checkSelfPermission(
-                context,
-                android.Manifest.permission.POST_NOTIFICATIONS
-            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            return false
-        }
-        return NotificationManagerCompat.from(context).areNotificationsEnabled()
-    }
-
-    fun start(context: Context, host: String, pairingPort: Int, connectPort: Int): Boolean {
+    fun start(context: Context, host: String, pairingPort: Int, connectPort: Int) {
         AdbBridge.rememberPending(context, host, pairingPort, connectPort)
         channel(context)
 
@@ -112,12 +97,10 @@ object AdbPairingNotifier {
             .addAction(replyAction)
             .build()
 
-        return try {
+        try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-            true
         } catch (_: SecurityException) {
-            // POST_NOTIFICATIONS not granted; the in-app field is the fallback.
-            false
+            // POST_NOTIFICATIONS not granted; the in-app screen still works.
         }
     }
 
