@@ -122,7 +122,7 @@ object SpeechModelStore {
                         }
                     }
                 } catch (t: Throwable) {
-                    lastError = "${t.javaClass.simpleName}: ${t.message ?: "مش قادر أوصل للسيرفر"}"
+                    lastError = "مش قادر أوصل بالسيرفر — اتأكد من النت وجرّب تاني"
                     onProgress(0f)
                 }
             }

@@ -443,44 +443,6 @@ fun SettingsScreen(
                             Text(tr(lang, "إضافة", "Add"), color = MaterialTheme.colorScheme.onSurface)
                         }
                     }
-                    if (!speechModelReady && com.example.BuildConfig.DEBUG) {
-                        Text(
-                            text = when {
-                                speechModelProgress >= 2f -> tr(lang, "بيتم فك الضغط…", "Unpacking…")
-                                speechModelProgress >= 0f -> tr(
-                                    lang,
-                                    "بنزّل موديل الكلام العربي: ${(speechModelProgress * 100).toInt()}%",
-                                    "Downloading the Arabic speech model: ${(speechModelProgress * 100).toInt()}%"
-                                )
-                                else -> tr(
-                                    lang,
-                                    "محتاج تنزّل موديل الكلام العربي مرة واحدة (حوالي 100 ميجا) — بعده بيشتغل من غير نت",
-                                    "Download the Arabic speech model once (~100 MB). After that it works offline."
-                                )
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = glass.subtleText
-                        )
-                        if (!speechModelError.isNullOrBlank()) {
-                            Text(
-                                text = tr(
-                                    lang,
-                                    "التحميل ما نجحش: $speechModelError",
-                                    "Download failed: $speechModelError"
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        TextButton(
-                            onClick = onDownloadSpeechModel,
-                            modifier = Modifier.testTag("speech_model_download")
-                        ) {
-                            Text(tr(lang, "تنزيل الموديل", "Download the model"), color = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -510,33 +472,15 @@ fun SettingsScreen(
                 }
 
                 if (settings.aiContextAnalysisEnabled) {
-                    OutlinedTextField(
-                        value = geminiInput,
-                        onValueChange = { geminiInput = it.trim() },
-                        label = { Text(tr(lang, "مفتاح Gemini API", "Gemini API key")) },
-                        singleLine = true,
-                        visualTransformation = if (showGeminiKey) androidx.compose.ui.text.input.VisualTransformation.None
-                        else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth().testTag("gemini_key_input")
+                    Text(
+                        text = tr(
+                            lang,
+                            "المفتاح متسجل جوه النسخة — مفيش حاجة تتعمل هنا.",
+                            "The key is built into this copy - nothing to do here."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = glass.subtleText
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { showGeminiKey = !showGeminiKey }) {
-                            Text(
-                                tr(lang, if (showGeminiKey) "إخفاء" else "إظهار", if (showGeminiKey) "Hide" else "Show"),
-                                color = glass.subtleText
-                            )
-                        }
-                        TextButton(
-                            onClick = { onSetGeminiApiKey(geminiInput) },
-                            modifier = Modifier.testTag("gemini_key_save")
-                        ) {
-                            Text(tr(lang, "حفظ المفتاح", "Save key"), color = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
                 }
             }
         }
@@ -754,6 +698,17 @@ fun SettingsScreen(
             )
         }
     }
+
+    // Which build is on this phone: the answer to "am I on the new version?".
+    Text(
+        text = "Aman v" + com.example.BuildConfig.VERSION_NAME,
+        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+        color = glass.subtleText,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_version_label")
+            .padding(top = 4.dp, bottom = 8.dp)
+    )
 
     if (showWipeConfirm) {
         AlertDialog(

@@ -58,27 +58,18 @@ jobs:
           tag_name: v0.4.0
           name: Aman v0.4.0 (debug)
           body: |
-            Debug build for Hamza.
+            Debug build for Hamza. The version is shown at the bottom of Settings.
 
             ⚠️ النسخة دي فيها مفتاح Gemini شخصي متسجل جوه التطبيق عشان يشتغل من غير أي إعداد.
             لو المفتاح اتساء استخدامه أو اتشارك، هيتم تغييره وفصل النسخة دي.
 
-            This build contains a personal Gemini API key so the AI read works with no setup.
-            If the key is misused or shared, it will be rotated.
-
-            New in this build:
-            - Live call-context analysis: the call audio is transcribed on the device, and the
-              moment a watched word (فيزا، بنك، تحويل، OTP ...) is said you get an instant alert:
-              banner, vibration and a notification.
-            - Optional AI read of the transcript with Gemini (on by default here because the key
-              is baked in). Text only, never audio.
-            - The Arabic speech model is now inside the APK and installs itself on first use:
-              no button, no download, nothing for the user to do. That is why this APK is ~175 MB.
-            - Settings no longer offers a model download (the developer-only entry stays in
-              debug builds).
-            - Fixed: the AI call used gemini-2.0-flash, which Google has retired (404). It now
-              follows the current Flash model with fallbacks.
-            - Includes the pairing-link fix from v0.2.0.
+            - الموديل العربي جوّه الـAPK وبيتسطّب لوحده — مفيش زرار تحميل ولا انتظار.
+            - مفيش خانة مفتاح Gemini ولا زرار حفظ — المفتاح متسجل.
+            - رقم النسخة ظاهر في آخر شاشة الإعدادات.
+            - أي خطأ شبكة بيظهر كرسالة عربية بسيطة، من غير أسماء استثناءات ولا لينكات.
+            - تحليل كلام المكالمة: تحويل الصوت لنص على الجهاز، تنبيه فوري للكلمات الحساسة
+              (فيزا، بنك، تحويل، OTP ...)، وتحليل اختياري بالـAI.
+            - إصلاح الاقتران من v0.2.0 موجود.
           files: app/build/outputs/apk/debug/app-debug.apk
           prerelease: true
           fail_on_unmatched_files: true
