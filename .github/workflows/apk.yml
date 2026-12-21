@@ -66,41 +66,14 @@ jobs:
           mv "$APK.signed" "$APK"
       - name: Signing certificate
         run: |
-          echo '--- repo keystore ---'
-          keytool -list -v -keystore debug.keystore -storepass android | grep -i 'SHA1:' || true
-          echo '--- apk certificate ---'
-          python3 - <<'PYEOF'
-          import struct, hashlib
-          data = open('app/build/outputs/apk/debug/app-debug.apk', 'rb').read()
-          i = data.rfind(b'APK Sig Block 42')
-          size = struct.unpack('<Q', data[i-8:i])[0]
-          p = i + 16 - 8 - size + 8
-          end = i - 8
-          sha1 = None
-          def u32(b, o): return struct.unpack('<I', b[o:o+4])[0]
-          def lp(b, o):
-              n = u32(b, o)
-              return b[o+4:o+4+n], o+4+n
-          while p < end:
-              ln = struct.unpack('<Q', data[p:p+8])[0]
-              pid = u32(data, p+8)
-              val = data[p+12:p+8+ln]
-              if pid == 0x7109871a:
-                  signers, _ = lp(val, 0)
-                  signed, _ = lp(signers, 0)
-                  _, o = lp(signed, 0)
-                  seq, o = lp(signed, o)
-                  cert, _ = lp(seq, 0)
-                  sha1 = ':'.join(f'{b:02X}' for b in hashlib.sha1(cert).digest())
-              p += 8 + ln
-          print('signer-sha1=' + str(sha1))
-          open('signer.txt', 'w').write(str(sha1))
-          PYEOF
-          ACTUAL=$(cat signer.txt | tr 'A-Z' 'a-z')
-          echo "signer-sha1-lower=$ACTUAL"
+          APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
+          echo "apksigner=$APKSIGNER"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee signer.txt
+          ACTUAL=$(sed -n 's/^Signer #1 certificate SHA-1 digest: //p' signer.txt | head -1 | tr 'A-Z' 'a-z')
           echo "### APK signer SHA-1: $ACTUAL" >> "$GITHUB_STEP_SUMMARY"
           EXPECTED=7b:84:67:2c:29:ff:44:c2:bb:35:eb:04:71:99:b7:a8:7e:84:18:0d
           if [ "$ACTUAL" != "$EXPECTED" ]; then echo "::error::APK signer is $ACTUAL, expected $EXPECTED"; exit 1; fi
+          echo "signer matches the pinned keystore"
       - name: Fingerprint
         run: |
           ls -l app/build/outputs/apk/debug/app-debug.apk
