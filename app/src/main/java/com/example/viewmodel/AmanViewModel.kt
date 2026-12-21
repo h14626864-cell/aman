@@ -176,26 +176,57 @@ class AmanViewModel(application: Application) : AndroidViewModel(application) {
     val contacts: StateFlow<List<DeviceContact>> = contactsRepo.mergedContacts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Names the shared directory knows for numbers that are not in the phone book. */
+    private val cloudNames = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val cloudLookupTried = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
     val recents: StateFlow<List<CallSummaryRecord>> = kotlinx.coroutines.flow.combine(
         database.callRecordDao().observeAll(),
-        contactsRepo.mergedContacts
-    ) { list, contactList ->
+        contactsRepo.mergedContacts,
+        cloudNames
+    ) { list, contactList, knownNames ->
         val byPhone = contactList.associateBy { it.normalizedPhone }
         list.map { entity ->
             val rec = entity.toDomain()
             val looksLikeNumber = rec.contactName.isBlank() || rec.contactName.none { it.isLetter() }
             if (!rec.isDemo && looksLikeNumber && rec.phoneNumber.isNotBlank()) {
-                val match = byPhone[com.example.model.normalizePhoneNumber(rec.phoneNumber)]
-                if (match != null && match.displayName.isNotBlank() && match.displayName.any { it.isLetter() }) {
-                    rec.copy(contactName = match.displayName)
-                } else {
-                    rec
+                val normalized = com.example.model.normalizePhoneNumber(rec.phoneNumber)
+                val match = byPhone[normalized]
+                val shared = knownNames[normalized]
+                when {
+                    match != null && match.displayName.isNotBlank() && match.displayName.any { it.isLetter() } ->
+                        rec.copy(contactName = match.displayName)
+                    !shared.isNullOrBlank() -> rec.copy(contactName = shared)
+                    else -> rec
                 }
             } else {
                 rec
             }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        // Fill in names for numbers the phone book does not have, a few at a time.
+        viewModelScope.launch {
+            if (!com.example.data.AmanCloud.isConfigured) return@launch
+            recents.collect { list ->
+                val unknown = list.asSequence()
+                    .filter { !it.isDemo && it.phoneNumber.isNotBlank() }
+                    .filter { it.contactName.isBlank() || it.contactName.none { c -> c.isLetter() } }
+                    .map { it.phoneNumber }
+                    .distinct()
+                    .filter { cloudLookupTried.add(it) }
+                    .take(5)
+                    .toList()
+                for (phone in unknown) {
+                    val name = com.example.data.AmanCloud.resolveName(phone)
+                    if (!name.isNullOrBlank()) {
+                        cloudNames.update { it + (com.example.model.normalizePhoneNumber(phone) to name) }
+                    }
+                }
+            }
+        }
+    }
 
     val testLabClips: StateFlow<List<TestLabClip>> = database.testLabClipDao().observeAll()
         .map { list -> list.map { it.toDomain() } }
@@ -673,7 +704,18 @@ class AmanViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             val matched = explicitContact ?: contactsRepo.findByPhoneNumber(phoneNumber)
-            val name = matched?.displayName ?: phoneNumber.ifBlank { "مكالمة نشطة" }
+            val sharedName = if (matched == null && com.example.data.AmanCloud.isConfigured) {
+                com.example.data.AmanCloud.resolveName(phoneNumber)
+            } else {
+                null
+            }
+            if (!sharedName.isNullOrBlank()) {
+                val normalized = com.example.model.normalizePhoneNumber(phoneNumber)
+                cloudNames.update { it + (normalized to sharedName) }
+            }
+            val name = matched?.displayName
+                ?: sharedName?.takeIf { it.isNotBlank() }
+                ?: phoneNumber.ifBlank { "مكالمة نشطة" }
             val num = matched?.phoneNumber ?: phoneNumber
             // Analysis listens through the handset microphone, so the remote
             // caller must be routed through speakerphone first.

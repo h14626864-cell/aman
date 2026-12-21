@@ -22,6 +22,7 @@ object AmanCloud {
     private const val TAG = "AmanCloud"
     private const val TABLE_PROFILES = "profiles"
     private const val TABLE_NUMBERS = "reported_numbers"
+    private const val TABLE_OFFICIAL = "official_numbers"
 
     val isConfigured: Boolean
         get() = com.example.BuildConfig.SUPABASE_URL.isNotBlank() &&
@@ -88,26 +89,84 @@ object AmanCloud {
         }
     }
 
-    /** Looks up the name behind a number, the way a caller-ID app does. */
-    suspend fun nameForNumber(phone: String): Result<String?> = withContext(Dispatchers.IO) {
-        if (!isConfigured) return@withContext Result.success(null)
+    /** The number written several ways, so a stored +20… still matches a 0… call. */
+    private fun phoneCandidates(phone: String): List<String> {
+        val raw = phone.trim()
+        val digits = raw.filter { it.isDigit() }
+        val out = LinkedHashSet<String>()
+        if (raw.isNotEmpty()) out.add(raw)
+        if (digits.isNotEmpty()) out.add(digits)
+        if (digits.startsWith("20") && digits.length > 10) out.add("0" + digits.removePrefix("20"))
+        if (digits.startsWith("0") && digits.length > 9) out.add("20" + digits.removePrefix("0"))
+        if (digits.isNotEmpty() && !raw.startsWith("+")) out.add("+" + digits)
+        return out.toList()
+    }
+
+    private suspend fun lookupProfileName(candidate: String): String? = withContext(Dispatchers.IO) {
         try {
             val request = headers(
-                Request.Builder().url(url(TABLE_PROFILES + "?phone=eq." + phone + "&select=name&limit=1")).get()
+                Request.Builder()
+                    .url(url(TABLE_PROFILES + "?phone=eq." + candidate + "&select=name&limit=1"))
+                    .get()
             ).build()
             client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
                 val text = response.body?.string().orEmpty()
-                if (!response.isSuccessful) return@withContext Result.success(null)
-                val name = try {
+                try {
                     JSONArray(text).optJSONObject(0)?.optString("name")?.takeIf { it.isNotBlank() }
                 } catch (_: Throwable) {
                     null
                 }
-                Result.success(name)
             }
         } catch (_: Throwable) {
-            Result.success(null)
+            null
         }
+    }
+
+    private suspend fun lookupOfficialName(candidate: String): String? = withContext(Dispatchers.IO) {
+        try {
+            val request = headers(
+                Request.Builder()
+                    .url(url(TABLE_OFFICIAL + "?number=eq." + candidate + "&select=name_ar,name_en&limit=1"))
+                    .get()
+            ).build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val text = response.body?.string().orEmpty()
+                val obj = try {
+                    JSONArray(text).optJSONObject(0)
+                } catch (_: Throwable) {
+                    null
+                }
+                obj?.optString("name_ar")?.takeIf { it.isNotBlank() }
+                    ?: obj?.optString("name_en")?.takeIf { it.isNotBlank() }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Looks up the name behind a number, the way a caller-ID app does. */
+    suspend fun nameForNumber(phone: String): Result<String?> {
+        if (!isConfigured || phone.isBlank()) return Result.success(null)
+        for (candidate in phoneCandidates(phone)) {
+            val name = lookupProfileName(candidate)
+            if (!name.isNullOrBlank()) return Result.success(name)
+        }
+        return Result.success(null)
+    }
+
+    /**
+     * The name to show on a call: the published name of an official line first, then a member's
+     * own name. Null when nobody knows the number.
+     */
+    suspend fun resolveName(phone: String): String? {
+        if (!isConfigured || phone.isBlank()) return null
+        for (candidate in phoneCandidates(phone)) {
+            val official = lookupOfficialName(candidate)
+            if (!official.isNullOrBlank()) return official
+        }
+        return nameForNumber(phone).getOrNull()
     }
 
     /** Files a scam report; the row feeds the public list and the family alerts. */
