@@ -108,6 +108,18 @@ jobs:
           files: app/build/outputs/apk/debug/app-debug.apk
           prerelease: true
           fail_on_unmatched_files: true
+      - name: Render screenshots
+        run: |
+          gradle :app:testDebugUnitTest --tests "com.example.ScreenshotTest" --no-daemon 2>&1 | tail -30 || true
+          ls -l app/build/outputs/screenshots || true
+      - name: Publish screenshots
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: screenshots
+          name: Aman screenshots
+          body: Rendered from the Compose code by ScreenshotTest.
+          files: app/build/outputs/screenshots/*.png
+          fail_on_unmatched_files: false
       - uses: actions/upload-artifact@v4
         if: always()
         with:
