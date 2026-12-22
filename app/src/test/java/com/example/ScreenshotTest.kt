@@ -39,6 +39,8 @@ class ScreenshotTest {
     private val outDir = File("build/outputs/screenshots").apply { mkdirs() }
 
     private fun shoot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
+        // No infinite animations to wait for: drive the clock ourselves and capture.
+        rule.mainClock.autoAdvance = false
         rule.setContent {
             AmanTheme(
                 themeMode = ThemeMode.LIGHT,
@@ -48,7 +50,7 @@ class ScreenshotTest {
                 content()
             }
         }
-        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1000L)
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         FileOutputStream(File(outDir, "$name.png")).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
