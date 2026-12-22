@@ -3,7 +3,8 @@ package com.example
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import com.example.model.AmanSettings
 import com.example.model.AppDesignDirection
@@ -34,13 +35,12 @@ import org.robolectric.annotation.GraphicsMode
 class ScreenshotTest {
 
     @get:Rule
-    val rule = createComposeRule()
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val outDir = File("build/outputs/screenshots").apply { mkdirs() }
 
     private fun shoot(name: String, content: @androidx.compose.runtime.Composable () -> Unit) {
         // No infinite animations to wait for: drive the clock ourselves and capture.
-        rule.mainClock.autoAdvance = false
         rule.setContent {
             AmanTheme(
                 themeMode = ThemeMode.LIGHT,
@@ -50,7 +50,7 @@ class ScreenshotTest {
                 content()
             }
         }
-        rule.mainClock.advanceTimeBy(1000L)
+        rule.waitForIdle()
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         FileOutputStream(File(outDir, "$name.png")).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
