@@ -1,16 +1,9 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,51 +12,32 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.model.AppLanguage
+import androidx.compose.ui.unit.sp
 import com.example.model.LiveCallUiState
 import com.example.model.RiskLevel
-import com.example.model.formatDurationMMSS
-import com.example.ui.components.FloatingAlertActionsGlassDock
-import com.example.ui.components.FloatingListeningGlassCard
-import com.example.ui.components.FloatingLiveNoteGlassBubble
-import com.example.ui.components.FloatingSpeakerPromptGlassCard
-import com.example.ui.components.FloatingVerdictGlassCard
-import com.example.ui.components.LiquidGlassCard
-import com.example.ui.components.LiquidGlassPill
-import com.example.ui.components.riskColorFor
-import com.example.ui.i18n.AmanCopy
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.tr
-import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.LocalAmanDirection
-import com.example.ui.theme.LocalLiquidGlass
 
+/**
+ * The live call, laid out like an instrument reading: waveform with a frequency ruler, one stamped
+ * verdict ring, the sensitive words that fired, then the two decisions.
+ */
 @Composable
 fun ActiveCallScreen(
     state: LiveCallUiState,
@@ -76,235 +50,248 @@ fun ActiveCallScreen(
     modifier: Modifier = Modifier
 ) {
     val lang = LocalAppLanguage.current
-    val glass = LocalLiquidGlass.current
-    val tokens = LocalAmanDirection.current
+    val green = Color(0xFF1F6B4A)
+    val paper = Color(0xFFF2EFE7)
+    val ink = Color(0xFF14201B)
+    val muted = Color(0xFF6E6A5E)
+    val danger = Color(0xFF9E3B2C)
+    val cell = Color(0xFFFAF8F2)
 
-    BackHandler(onBack = onMinimize)
-
-    val activeAccent by animateColorAsState(
-        targetValue = riskColorFor(state.riskLevel),
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "active_call_accent"
-    )
-
-    var showSecurityQuestionCard by remember { mutableStateOf(false) }
-    var questionIdx by remember { mutableIntStateOf(0) }
-    var showSafeWordCard by remember { mutableStateOf(false) }
-    var revealSafeWordText by remember { mutableStateOf(false) }
-
-    val questions = if (lang == AppLanguage.AR) AmanCopy.securityQuestionsAr else AmanCopy.securityQuestionsEn
+    val risky = state.riskLevel == RiskLevel.SUSPICIOUS || state.riskLevel == RiskLevel.DANGER
+    val ringColor = if (risky) danger else green
+    val minutes = state.elapsedSec / 60
+    val seconds = state.elapsedSec % 60
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp)
-            .padding(top = 12.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .background(paper)
+            .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
-        // Top Header Bar
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = onMinimize, modifier = Modifier.testTag("active_call_minimize_button")) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = tr(lang, "تصغير", "Minimize"),
-                    tint = MaterialTheme.colorScheme.onBackground
-                )
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = state.contactName.ifBlank { tr(lang, "مكالمة نشطة", "Active Call") },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = formatDurationMMSS(state.elapsedSec),
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFamily),
-                        color = activeAccent
-                    )
-                    if (state.isDemo) {
-                        Spacer(Modifier.width(8.dp))
-                        LiquidGlassPill(accentTint = glass.listening) {
-                            Text(
-                                text = tr(lang, "وضع تجريبي", "DEMO"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = glass.listening,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            LiquidGlassPill(accentTint = activeAccent) {
-                Text(
-                    text = "${state.chunksProcessed}×5s",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                    color = activeAccent,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
-        }
-
-        // Floating Speakerphone Reminder Card (Real calls)
-        if (!state.isDemo) {
-            FloatingSpeakerPromptGlassCard(
-                isSpeakerOn = state.isSpeakerOn,
-                onToggleSpeaker = onToggleSpeaker
+            Text("AMAN / 1.0", fontSize = 11.sp, letterSpacing = 1.6.sp, color = muted)
+            Text(
+                String.format(java.util.Locale.US, tr(lang, "مباشر %02d:%02d", "LIVE %02d:%02d"), minutes, seconds),
+                fontSize = 11.sp,
+                letterSpacing = 1.2.sp,
+                color = muted
             )
         }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(ink))
+        Spacer(Modifier.height(14.dp))
 
-        // Friendly non-blocking warning banner
-        val banner = if (lang == AppLanguage.AR) state.warningBannerAr else state.warningBannerEn
-        AnimatedVisibility(visible = !banner.isNullOrBlank()) {
-            LiquidGlassCard(
-                cornerRadius = 18.dp,
-                accentTint = glass.suspicious,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Warning,
-                        contentDescription = null,
-                        tint = glass.suspicious,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = banner.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
+        Text(
+            text = state.contactName.ifBlank { state.phoneNumber.ifBlank { tr(lang, "مكالمة", "Call") } },
+            fontSize = 30.sp,
+            lineHeight = 36.sp,
+            fontWeight = FontWeight.Black,
+            color = ink
+        )
+        Text(
+            text = state.phoneNumber,
+            fontSize = 13.sp,
+            color = muted
+        )
 
-        // Floating Call-Analysis Card: 0-20s Calm Listening Pill -> 20s+ Animated Verdict Glass Card
-        AnimatedContent(
-            targetState = state.verdictRevealed,
-            transitionSpec = {
-                (fadeIn(spring(stiffness = Spring.StiffnessLow)) + scaleIn(initialScale = 0.94f)) togetherWith
-                    fadeOut()
-            },
-            label = "verdict_reveal_transition"
-        ) { revealed ->
-            if (!revealed) {
-                FloatingListeningGlassCard(
-                    elapsedSec = state.elapsedSec,
-                    warmupProgress = state.warmupProgress,
-                    amplitudes = state.liveAmplitudes,
-                    antiSpoofRollingScore = state.antiSpoofRollingScore,
-                    antiSpoofThreshold = state.antiSpoofThreshold,
-                    antiSpoofIndicatorPercent = state.antiSpoofIndicatorPercent,
-                    antiSpoofModelLoaded = state.antiSpoofModelLoaded
-                )
-            } else {
-                FloatingVerdictGlassCard(
-                    riskLevel = state.riskLevel,
-                    confidencePercent = state.confidencePercent,
-                    speakerSimilarityPercent = state.speakerSimilarityPercent,
-                    syntheticPercent = state.syntheticPercent,
-                    aiAnalyzing = state.aiAnalyzing,
-                    scamPercent = state.scamPercent,
-                    reasons = if (lang == AppLanguage.AR) state.reasonsAr else state.reasonsEn,
-                    amplitudes = state.liveAmplitudes,
-                    antiSpoofRollingScore = state.antiSpoofRollingScore,
-                    antiSpoofThreshold = state.antiSpoofThreshold,
-                    antiSpoofIndicatorPercent = state.antiSpoofIndicatorPercent,
-                    antiSpoofModelLoaded = state.antiSpoofModelLoaded
-                )
-            }
-        }
+        Spacer(Modifier.height(14.dp))
 
-        // Floating Alert Actions Glass Dock (Suspicious / Danger)
-        AnimatedVisibility(
-            visible = state.verdictRevealed &&
-                (state.riskLevel == RiskLevel.SUSPICIOUS || state.riskLevel == RiskLevel.DANGER)
-        ) {
-            FloatingAlertActionsGlassDock(
-                accentColor = activeAccent,
-                isDemo = state.isDemo,
-                phoneNumber = state.phoneNumber,
-                familySafeWord = familySafeWord,
-                currentSecurityQuestion = questions[questionIdx],
-                showSecurityQuestion = showSecurityQuestionCard,
-                showSafeWord = showSafeWordCard,
-                revealSafeWordText = revealSafeWordText,
-                onToggleSecurityQuestion = {
-                    showSecurityQuestionCard = !showSecurityQuestionCard
-                    showSafeWordCard = false
-                },
-                onNextSecurityQuestion = { questionIdx = (questionIdx + 1) % questions.size },
-                onToggleSafeWord = {
-                    showSafeWordCard = !showSafeWordCard
-                    showSecurityQuestionCard = false
-                },
-                onToggleRevealSafeWord = { revealSafeWordText = !revealSafeWordText },
-                onCallBackSavedNumber = onCallBackSavedNumber
-            )
-        }
-
-        // Live Notes Feed (Floating Smoked Glass Bubbles)
-        if (liveNotesEnabled) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = tr(lang, "ملاحظات مباشرة", "Live Notes"),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-
-                if (state.notes.isEmpty()) {
-                    LiquidGlassCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = tr(
-                                lang,
-                                "لا توجد ملاحظات لافتة حتى الآن — يستمر أمان في المتابعة بهدوء.",
-                                "No notable cues yet — Aman continues monitoring calmly."
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = glass.subtleText,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
-                } else {
-                    state.notes.reversed().forEach { note ->
-                        FloatingLiveNoteGlassBubble(note = note)
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(6.dp))
-
-        // End Protection & Save Summary Button
-        Button(
-            onClick = onEndAndSave,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = glass.danger,
-                contentColor = Color.White
-            ),
-            shape = RoundedCornerShape(tokens.radius(20.dp)),
+        // Waveform with a frequency ruler, drawn from the live amplitudes.
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
-                .testTag("end_call_protection_button")
+                .background(cell, RoundedCornerShape(4.dp))
+                .padding(12.dp)
         ) {
-            Icon(Icons.Filled.CallEnd, contentDescription = null)
-            Spacer(Modifier.width(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("0", fontSize = 9.sp, color = muted)
+                Text("2k", fontSize = 9.sp, color = muted)
+                Text("4k", fontSize = 9.sp, color = muted)
+            }
+            Canvas(modifier = Modifier.fillMaxWidth().height(86.dp)) {
+                val values = state.liveAmplitudes.ifEmpty { List(28) { 0.08f } }
+                val stepX = size.width / (values.size - 1).coerceAtLeast(1)
+                val mid = size.height / 2f
+                val path = Path()
+                values.forEachIndexed { index, amplitude ->
+                    val x = stepX * index
+                    val y = mid - (amplitude.coerceIn(0f, 1f) * (size.height / 2f - 4f)) *
+                        if (index % 2 == 0) 1f else -1f
+                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawLine(
+                    color = Color(0xFFD9D3C2),
+                    start = Offset(0f, mid),
+                    end = Offset(size.width, mid),
+                    strokeWidth = 1f
+                )
+                drawPath(path, color = if (risky) danger else green, style = Stroke(width = 3f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("0.0s", fontSize = 9.sp, color = muted)
+                Text("4.0s", fontSize = 9.sp, color = muted)
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // The verdict ring.
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Canvas(modifier = Modifier.size(150.dp)) {
+                    val stroke = 8f
+                    drawCircle(
+                        color = Color(0xFFE3DDCC),
+                        radius = size.minDimension / 2f - stroke / 2f,
+                        style = Stroke(width = stroke)
+                    )
+                    val sweep = (state.confidencePercent.coerceIn(0, 100)) * 3.6f
+                    drawArc(
+                        color = ringColor,
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        style = Stroke(width = stroke)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${state.confidencePercent}%",
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Black,
+                        color = ink
+                    )
+                    Text(
+                        text = when {
+                            state.riskLevel == RiskLevel.LISTENING -> tr(lang, "بيحلّل", "Listening")
+                            risky -> tr(lang, "خطر", "Risk")
+                            else -> tr(lang, "صوت مطمئن", "Sounds safe")
+                        },
+                        fontSize = 11.sp,
+                        color = muted
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        // Sensitive words that fired.
+        val keyword = state.keywordHit
+        val banner = state.warningBannerAr
+        if (keyword != null || banner != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(danger, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    tr(lang, "كلمات حساسة", "Sensitive words"),
+                    fontSize = 12.sp,
+                    color = paper,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = keyword ?: banner ?: "",
+                    fontSize = 12.sp,
+                    color = paper
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(cell, RoundedCornerShape(3.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(tr(lang, "كلمات حساسة", "Sensitive words"), fontSize = 12.sp, color = muted)
+                Text(tr(lang, "مفيش", "None"), fontSize = 12.sp, color = muted)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Model footer in cells.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(cell, RoundedCornerShape(3.dp))
+                .padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            ModelCell(tr(lang, "الموديل", "MODEL"), state.activeAntiSpoofEngine, muted, ink)
+            ModelCell(tr(lang, "التطابق", "MATCH"), "${state.confidencePercent}%", muted, ink)
+            ModelCell(tr(lang, "المدة", "TIME"), "${state.elapsedSec}s", muted, ink)
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        Button(
+            onClick = onToggleSpeaker,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (state.isSpeakerOn) green else Color(0xFFE7E2D2),
+                contentColor = if (state.isSpeakerOn) paper else ink
+            ),
+            shape = RoundedCornerShape(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("call_speaker")
+        ) {
             Text(
-                text = tr(lang, "إنهاء الحماية وحفظ الملخص في الأخيرة", "End Analysis & Save Summary"),
-                style = MaterialTheme.typography.titleSmall,
+                text = if (state.isSpeakerOn) {
+                    tr(lang, "مكبر الصوت شغال", "Speaker on")
+                } else {
+                    tr(lang, "مكبر الصوت", "Speaker")
+                },
+                fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
         }
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = onEndAndSave,
+            colors = ButtonDefaults.buttonColors(containerColor = danger, contentColor = paper),
+            shape = RoundedCornerShape(4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .testTag("call_end")
+        ) {
+            Text(
+                text = tr(lang, "إنهاء المكالمة", "End the call"),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            TextButton(onClick = onMinimize) {
+                Text(tr(lang, "تصغير", "Minimize"), fontSize = 12.sp, color = muted)
+            }
+            TextButton(onClick = onCallBackSavedNumber) {
+                Text(tr(lang, "اتصل تاني", "Call back"), fontSize = 12.sp, color = muted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelCell(label: String, value: String, muted: Color, ink: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, fontSize = 9.sp, letterSpacing = 1.sp, color = muted)
+        Text(value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ink)
     }
 }
