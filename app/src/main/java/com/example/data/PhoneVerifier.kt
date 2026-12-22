@@ -45,7 +45,7 @@ object PhoneVerifier {
                             .addOnFailureListener { onError("مش قادر أتحقق من الرقم دلوقتي") }
                     }
 
-                    override fun onVerificationFailed(e: Exception) {
+                    override fun onVerificationFailed(e: com.google.firebase.FirebaseException) {
                         Log.w(TAG, "verify failed: ${e.javaClass.simpleName}")
                         onError("مش قادر أبعت الكود دلوقتي — جرّب تاني")
                     }
