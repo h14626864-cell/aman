@@ -46,8 +46,10 @@ object PhoneVerifier {
                     }
 
                     override fun onVerificationFailed(e: com.google.firebase.FirebaseException) {
-                        Log.w(TAG, "verify failed: ${e.javaClass.simpleName}")
-                        onError("مش قادر أبعت الكود دلوقتي — جرّب تاني")
+                        // Keep the real cause visible: the code and message are what tells us whether
+                        // it is the API key, the app credential, or the SMS quota.
+                        Log.w(TAG, "verify failed: code=" + e.message + " | " + e.localizedMessage, e)
+                        onError("تعذر إرسال الكود (" + describe(e) + ")")
                     }
 
                     override fun onCodeSent(id: String, token: PhoneAuthProvider.ForceResendingToken) {
@@ -57,8 +59,8 @@ object PhoneVerifier {
                 .build()
             PhoneAuthProvider.verifyPhoneNumber(options)
         } catch (t: Throwable) {
-            Log.w(TAG, "send failed: ${t.javaClass.simpleName}")
-            onError("مش قادر أبعت الكود دلوقتي — جرّب تاني")
+            Log.w(TAG, "send failed: " + t.javaClass.simpleName + " | " + t.message, t)
+            onError("تعذر إرسال الكود (" + t.javaClass.simpleName + ": " + (t.message ?: "") + ")")
         }
     }
 
@@ -79,5 +81,24 @@ object PhoneVerifier {
         } catch (t: Throwable) {
             onError("الكود مش صح — جرّب تاني")
         }
+    }
+
+    /** Short, readable cause for the screen: the Firebase error code when there is one. */
+    private fun describe(e: Throwable): String {
+        val message = e.message.orEmpty()
+        val known = listOf(
+            "API key not valid" to "مفتاح الـAPI",
+            "API_KEY_INVALID" to "مفتاح الـAPI",
+            "app-not-authorized" to "بصمة التطبيق غير مسجلة",
+            "APP_NOT_AUTHORIZED" to "بصمة التطبيق غير مسجلة",
+            "quota" to "حد الرسائل",
+            "QUOTA_EXCEEDED" to "حد الرسائل",
+            "invalid-phone-number" to "الرقم غير صحيح",
+            "INVALID_PHONE_NUMBER" to "الرقم غير صحيح",
+            "missing-client-identifier" to "تحقق الجهاز",
+            "Play Integrity" to "تحقق الجهاز"
+        )
+        known.firstOrNull { message.contains(it.first, ignoreCase = true) }?.let { return it.second }
+        return e.javaClass.simpleName + ": " + message.take(120)
     }
 }
