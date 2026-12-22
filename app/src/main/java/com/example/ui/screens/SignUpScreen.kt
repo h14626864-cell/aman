@@ -24,10 +24,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.PhoneVerifier
 import com.example.ui.i18n.LocalAppLanguage
 import com.example.ui.i18n.tr
 import com.example.ui.theme.LocalAmanDirection
@@ -47,6 +49,10 @@ fun SignUpScreen(
     var age by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("personal") }
     var localError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var verificationId by remember { mutableStateOf<String?>(null) }
+    var code by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     Column(
         modifier = modifier
@@ -128,6 +134,44 @@ fun SignUpScreen(
             )
         }
 
+        val currentVerification = verificationId
+        if (currentVerification != null) {
+            Text(
+                text = tr(lang, "كتب الكود اللي وصلك في رسالة", "Enter the code from the SMS"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = tokens.ink
+            )
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.filter { c -> c.isDigit() }.take(6) },
+                label = { Text(tr(lang, "كود التحقق", "Verification code")) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                modifier = Modifier.fillMaxWidth().testTag("signup_code")
+            )
+            Button(
+                onClick = {
+                    val target = pending ?: return@Button
+                    val ageValue = target.first.let { _ -> age.toIntOrNull() } ?: return@Button
+                    PhoneVerifier.confirmCode(
+                        verificationId = currentVerification,
+                        code = code.trim(),
+                        onDone = { onSubmit(target.first, name.trim(), kind, ageValue) },
+                        onError = { message -> localError = message }
+                    )
+                },
+                enabled = code.length >= 4,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.accent,
+                    contentColor = tokens.onAccent
+                ),
+                shape = RoundedCornerShape(tokens.radius(2.dp)),
+                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("signup_confirm_code")
+            ) {
+                Text(tr(lang, "أكّد الكود", "Confirm code"))
+            }
+        }
+
         Spacer(Modifier.height(4.dp))
         Button(
             onClick = {
@@ -139,7 +183,20 @@ fun SignUpScreen(
                     ageValue == null || ageValue !in 7..120 -> localError = "اكتب سنك بالأرقام"
                     else -> {
                         localError = null
-                        onSubmit(cleaned, name.trim(), kind, ageValue)
+                        val international = normalizeEgyptianNumber(cleaned)
+                        pending = cleaned to international
+                        val activity = context as? android.app.Activity
+                        if (activity != null && PhoneVerifier.isAvailable) {
+                            PhoneVerifier.sendCode(
+                                activity = activity,
+                                phone = international,
+                                onCodeSent = { id -> verificationId = id },
+                                onAutoVerified = { onSubmit(cleaned, name.trim(), kind, ageValue) },
+                                onError = { message -> localError = message }
+                            )
+                        } else {
+                            onSubmit(cleaned, name.trim(), kind, ageValue)
+                        }
                     }
                 }
             },
@@ -168,5 +225,16 @@ fun SignUpScreen(
             style = MaterialTheme.typography.bodySmall,
             color = tokens.inkMuted
         )
+    }
+}
+
+/** 01012345678 becomes +201012345678, the form Firebase expects. */
+private fun normalizeEgyptianNumber(raw: String): String {
+    val digits = raw.filter { it.isDigit() }
+    return when {
+        digits.startsWith("20") -> "+" + digits
+        digits.startsWith("0") -> "+20" + digits.removePrefix("0")
+        digits.length == 10 -> "+20" + digits
+        else -> "+" + digits
     }
 }

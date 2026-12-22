@@ -2,6 +2,7 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
+  id("com.google.gms.google-services")
 }
 
 android {
@@ -12,8 +13,8 @@ android {
     applicationId = "com.aistudio.amanvoice.qrmxkp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 9
-    versionName = "0.7.1"
+    versionCode = 10
+    versionName = "0.8.0"
     // A personal build can bake the user's own Gemini key in (-Paman.geminiKey=...).
     // Public builds pass nothing, so the field stays empty and the app asks for a key.
     val bakedGeminiKey = (project.findProperty("aman.geminiKey") as String?).orEmpty()
@@ -121,6 +122,8 @@ dependencies {
 
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+  implementation("com.google.firebase:firebase-auth")
   implementation(libs.okhttp)
   implementation(libs.onnxruntime.android)
   // On-device Arabic speech recognition for live keyword alerts (Apache-2.0).
