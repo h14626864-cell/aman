@@ -110,14 +110,17 @@ jobs:
           fail_on_unmatched_files: true
       - name: Render screenshots
         run: |
-          gradle :app:testDebugUnitTest --tests "com.example.ScreenshotTest" --no-daemon 2>&1 | tail -30 || true
-          ls -l app/build/outputs/screenshots || true
+          set +e
+          gradle :app:testDebugUnitTest --tests "com.example.ScreenshotTest" --no-daemon > shots.log 2>&1
+          echo "exit=$?" >> shots.log
+          ls -l app/build/outputs/screenshots >> shots.log 2>&1 || true
+          tail -60 shots.log
       - name: Publish screenshots
         uses: softprops/action-gh-release@v2
         with:
           tag_name: screenshots
           name: Aman screenshots
-          body: Rendered from the Compose code by ScreenshotTest.
+          body_path: shots.log
           files: app/build/outputs/screenshots/*.png
           fail_on_unmatched_files: false
       - uses: actions/upload-artifact@v4
