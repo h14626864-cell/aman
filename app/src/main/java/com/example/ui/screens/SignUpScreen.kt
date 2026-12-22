@@ -2,11 +2,14 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -65,10 +68,12 @@ fun SignUpScreen(
     var verificationId by remember { mutableStateOf<String?>(null) }
     var code by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var sendFailed by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .background(paper)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 18.dp)
@@ -223,6 +228,24 @@ fun SignUpScreen(
             Spacer(Modifier.height(10.dp))
             Text(shownError, fontSize = 12.5.sp, color = Color(0xFF9E3B2C))
         }
+        if (sendFailed) {
+            val target = pending
+            if (target != null) {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val ageValue = age.toIntOrNull() ?: 0
+                        onSubmit(target.first, name.trim(), kind, ageValue)
+                    },
+                    modifier = Modifier.testTag("signup_skip_verification")
+                ) {
+                    Text(
+                        tr(lang, "كمّل من غير تحقق دلوقتي", "Continue without verifying now"),
+                        fontSize = 13.sp,
+                        color = green
+                    )
+                }
+            }
+        }
 
         Spacer(Modifier.height(20.dp))
         Button(
@@ -255,9 +278,9 @@ fun SignUpScreen(
                             PhoneVerifier.sendCode(
                                 activity = activity,
                                 phone = international,
-                                onCodeSent = { id -> verificationId = id },
+                                onCodeSent = { id -> verificationId = id; sendFailed = false },
                                 onAutoVerified = { onSubmit(cleaned, name.trim(), kind, ageValue) },
-                                onError = { message -> localError = message }
+                                onError = { message -> localError = message; sendFailed = true }
                             )
                         } else {
                             onSubmit(cleaned, name.trim(), kind, ageValue)
